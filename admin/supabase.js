@@ -24,6 +24,10 @@ export function getCurrentAdminProfile() {
   return currentAdminProfile;
 }
 
+export function isOwner() {
+  return currentAdminProfile?.is_active === true && currentAdminProfile?.role === "owner";
+}
+
 export async function verifyAdminAccess() {
   const client = getSupabaseClient();
   if (!client) return { ok: false, reason: "missing_config" };
@@ -67,7 +71,7 @@ export async function verifyAdminAccess() {
     user_id: adminRow.user_id,
     email: session.user.email,
     display_name: adminRow.display_name || session.user.email?.split("@")[0] || "Admin",
-    role: adminRow.role || "owner",
+    role: adminRow.role || "staff",
     is_active: adminRow.is_active,
     migrationPending: false
   };
@@ -136,6 +140,17 @@ export async function getShopFileSignedUrl(storagePath) {
   const { data, error } = await client.storage.from("shop-files").createSignedUrl(storagePath, 300);
   if (error) throw error;
   return data?.signedUrl || null;
+}
+
+export async function deleteShopFiles(storagePaths = []) {
+  const client = getSupabaseClient();
+  const clean = (storagePaths || []).filter(Boolean);
+  if (!client || !clean.length) return;
+  try {
+    await client.storage.from("shop-files").remove(clean);
+  } catch {
+    // Non-blocking storage cleanup
+  }
 }
 
 export function isSchemaMissingError(error) {

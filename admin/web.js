@@ -12,6 +12,7 @@ import {
 import {
   getCurrentAdminProfile,
   getSupabaseClient,
+  isOwner,
   isSchemaMissingError,
   logAudit,
   uploadPublicProductImage
@@ -483,7 +484,10 @@ export async function renderGalleryView(ctx) {
                     <td><strong>${escapeHtml(g.title)}</strong><div class="muted" style="font-size:11px">${escapeHtml(g.caption)}</div></td>
                     <td class="num">${g.display_order}</td>
                     <td><span class="status-label ${g.is_active ? "success" : "warn"}">${g.is_active ? "Visible" : "Hidden"}</span></td>
-                    <td class="actions"><button type="button" class="btn btn-ghost btn-sm text-danger" data-del-gal="${escapeHtml(g.id)}">Remove</button></td>
+                    <td class="actions">
+                      <button type="button" class="btn btn-ghost btn-sm" data-toggle-gal="${escapeHtml(g.id)}" data-active="${g.is_active ? "1" : "0"}">${g.is_active ? "Hide" : "Show"}</button>
+                      <button type="button" class="btn btn-ghost btn-sm text-danger" data-del-gal="${escapeHtml(g.id)}">Remove</button>
+                    </td>
                   </tr>
                 `).join("")}
               </tbody>
@@ -545,6 +549,16 @@ export async function renderGalleryView(ctx) {
             }
           });
         }
+      });
+    });
+
+    root.querySelectorAll("[data-toggle-gal]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const isActive = btn.dataset.active === "1";
+        const { error: uErr } = await client.from("website_gallery").update({ is_active: !isActive }).eq("id", btn.dataset.toggleGal);
+        if (uErr) { toast(uErr.message, "error"); return; }
+        toast(!isActive ? "Photo set visible." : "Photo hidden.", "success");
+        renderGalleryView(ctx);
       });
     });
 
@@ -701,33 +715,105 @@ export async function renderStaffView(ctx) {
   try {
     const { data: admins = [], error } = await client.from("admin_users").select("*").order("created_at");
     if (error) throw error;
+    const canManage = isOwner();
 
     root.innerHTML = `
       <div class="page-header">
-        <div><h1>Staff &amp; Access Control</h1><p class="page-subtitle">Allow-listed administrators verified by Supabase Auth &amp; Row Level Security.</p></div>
+        <div>
+          <h1>Staff &amp; Access Control</h1>
+          <p class="page-subtitle">Owners have full Admin control (including delete, cancel &amp; reversals). Workers only add/edit walk-in work and record daily money flow.</p>
+        </div>
+        <div class="page-actions">
+          <a href="/worker.html" target="_blank" rel="noopener" class="btn btn-outline btn-sm"><i data-lucide="smartphone"></i><span>Open Worker Desk</span></a>
+          ${canManage ? `<button type="button" class="btn btn-accent btn-sm" id="add-staff-btn"><i data-lucide="user-plus"></i><span>Add Staff UUID</span></button>` : ""}
+        </div>
       </div>
 
       <div class="notice-bar">
-        <span>Signed in as <strong>${escapeHtml(me?.email || "")}</strong> (${escapeHtml(me?.role || "owner")}). New staff accounts must first be created in Supabase Authentication → Users, then allow-listed in <code>public.admin_users</code>.</span>
+        <span>Signed in as <strong>${escapeHtml(me?.email || "")}</strong> (${escapeHtml(me?.role || "unknown")}). <strong>Worker rule:</strong> Staff cannot delete or cancel work, issue refunds, reverse entries, or change website/stock settings.</span>
       </div>
 
       <div class="table-wrap">
         <table class="data-table">
-          <thead><tr><th>User UUID</th><th>Display Name</th><th>Role</th><th>Status</th><th>Added</th></tr></thead>
+          <thead><tr><th>User UUID</th><th>Display Name</th><th>Role</th><th>Status</th><th>Added</th>${canManage ? `<th class="actions">Actions</th>` : ""}</tr></thead>
           <tbody>
             ${admins.map((a) => `
               <tr>
                 <td class="tabular" style="font-size:12px">${escapeHtml(a.user_id)}</td>
-                <td>${escapeHtml(a.display_name || "Admin")}</td>
-                <td>${escapeHtml(a.role || "owner")}</td>
+                <td><strong>${escapeHtml(a.display_name || "Admin")}</strong></td>
+                <td>${escapeHtml(a.role || "staff")}${a.role !== "owner" ? ` <span class="muted" style="font-size:11px">(Worker Desk)</span>` : ""}</td>
                 <td><span class="status-label ${a.is_active !== false ? "success" : "danger"}">${a.is_active !== false ? "Active" : "Disabled"}</span></td>
                 <td class="tabular">${formatDateIN(a.created_at)}</td>
+                ${canManage ? `
+                <td class="actions">
+                  <button type="button" class="btn btn-ghost btn-sm" data-edit-staff="${escapeHtml(a.user_id)}">Edit</button>
+                  ${a.user_id !== me?.user_id ? `<button type="button" class="btn btn-ghost btn-sm ${a.is_active !== false ? "text-danger" : ""}" data-toggle-staff="${escapeHtml(a.user_id)}" data-active="${a.is_active !== false ? "1" : "0"}">${a.is_active !== false ? "Disable" : "Enable"}</button>` : ""}
+                </td>` : ""}
               </tr>
             `).join("")}
           </tbody>
         </table>
       </div>
     `;
+
+    refreshIcons(root);
+    const openStaffModal = (member = null) => {
+      const isEdit = !!member;
+      openModal({
+        eyebrow: "STAFF & ACCESS",
+        title: isEdit ? `Edit ${member.display_name || "Member"}` : "Allow-List Staff / Worker",
+        html: `
+          <form id="staff-form" class="stack-form">
+            <div class="field"><label>Supabase Auth User UUID *</label><input name="user_id" type="text" required ${isEdit ? "readonly" : ""} value="${escapeHtml(member?.user_id || "")}" placeholder="e.g. 123e4567-e89b-12d3-a456-426614174000"></div>
+            <div class="field"><label>Display Name *</label><input name="display_name" type="text" required value="${escapeHtml(member?.display_name || "")}" placeholder="e.g. Ramesh (Laser Operator)"></div>
+            <div class="field">
+              <label>Access Role</label>
+              <select name="role">
+                <option value="staff" ${member?.role === "staff" || !isEdit ? "selected" : ""}>Staff / Worker (Add/edit work &amp; money flow only — no delete)</option>
+                <option value="owner" ${member?.role === "owner" ? "selected" : ""}>Owner (Full Admin + Delete + Cancel + Reversals)</option>
+              </select>
+            </div>
+            <div class="modal-actions"><button type="submit" class="btn btn-primary">${isEdit ? "Update Access" : "Save Member"}</button></div>
+          </form>
+        `,
+        onMount(body, close) {
+          body.querySelector("#staff-form").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.currentTarget);
+            const payload = {
+              user_id: String(fd.get("user_id") || "").trim(),
+              display_name: String(fd.get("display_name") || "").trim(),
+              role: String(fd.get("role") || "staff"),
+              is_active: member ? member.is_active !== false : true
+            };
+            const res = isEdit
+              ? await client.from("admin_users").update({ display_name: payload.display_name, role: payload.role }).eq("user_id", member.user_id)
+              : await client.from("admin_users").insert(payload);
+            if (res.error) { toast(res.error.message, "error"); return; }
+            toast("Access updated.", "success");
+            close();
+            renderStaffView(ctx);
+          });
+        }
+      });
+    };
+
+    root.querySelector("#add-staff-btn")?.addEventListener("click", () => openStaffModal(null));
+    root.querySelectorAll("[data-edit-staff]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const m = admins.find((a) => a.user_id === btn.dataset.editStaff);
+        if (m) openStaffModal(m);
+      });
+    });
+    root.querySelectorAll("[data-toggle-staff]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const active = btn.dataset.active === "1";
+        const { error: uErr } = await client.from("admin_users").update({ is_active: !active }).eq("user_id", btn.dataset.toggleStaff);
+        if (uErr) { toast(uErr.message, "error"); return; }
+        toast(!active ? "Account enabled." : "Account disabled.", "success");
+        renderStaffView(ctx);
+      });
+    });
   } catch (err) {
     root.innerHTML = `<p class="form-status error">${escapeHtml(err.message)}</p>`;
   }
@@ -752,14 +838,19 @@ export async function renderAuditView(ctx) {
           <table class="data-table">
             <thead><tr><th>Timestamp (IST)</th><th>Entity</th><th>Action</th><th>Details</th></tr></thead>
             <tbody>
-              ${logs.map((l) => `
+              ${logs.map((l) => {
+                const detailPairs = Object.entries(l.details || {})
+                  .filter(([, v]) => v !== null && v !== undefined && String(v) !== "")
+                  .map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`)
+                  .join(" · ");
+                return `
                 <tr>
                   <td class="tabular">${formatDateTimeIN(l.created_at)}</td>
                   <td>${escapeHtml(l.entity_type)}</td>
-                  <td><strong>${escapeHtml(l.action)}</strong></td>
-                  <td class="muted" style="font-size:12px">${escapeHtml(JSON.stringify(l.details || {}))}</td>
-                </tr>
-              `).join("")}
+                  <td><strong>${escapeHtml(l.action.replace(/_/g, " "))}</strong></td>
+                  <td class="muted" style="font-size:12px">${escapeHtml(detailPairs || "—")}</td>
+                </tr>`;
+              }).join("")}
             </tbody>
           </table>
         </div>

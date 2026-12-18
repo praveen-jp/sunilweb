@@ -173,6 +173,9 @@
           <button class="btn btn-outline btn-sm" type="button" id="quick-expense-btn">
             <i data-lucide="receipt"></i><span>Expense</span>
           </button>
+          <button class="btn btn-ghost btn-sm" type="button" id="switch-worker-btn" title="Switch to simple Worker Desk">
+            <i data-lucide="smartphone"></i><span>Worker View</span>
+          </button>
           <a class="btn btn-ghost btn-sm hide-sm" href="/index.html" target="_blank" rel="noopener">
             <i data-lucide="external-link"></i><span>Website</span>
           </a>
@@ -188,6 +191,9 @@
       </main>
     </div>
   </div>
+
+  <!-- Simplified Worker Desk (auto-opened for staff accounts, toggleable by owner) -->
+  <div id="worker-root" hidden></div>
 
   <!-- Slide-over Drawer (Detail & Forms) -->
   <div id="drawer-backdrop" class="drawer-backdrop" hidden>

@@ -112,4 +112,10 @@ The admin panel (`/admin.html`) has been upgraded into a unified **Shop Manageme
    - It creates tables for `customers`, `enquiries`, `work_entries`, `work_attachments`, `payments`, `expenses`, `daily_closings`, `inventory_items`, `inventory_movements`, `suppliers`, `purchases`, `purchase_items`, `reminders`, `website_gallery`, `website_settings`, and `audit_logs`.
    - It adds transactional RPC functions (`rpc_record_payment`, `rpc_reverse_payment`, `rpc_record_expense`, `rpc_reverse_expense`, `rpc_log_material_movement`, `rpc_receive_purchase`, `rpc_convert_enquiry_to_work`) and the private `shop-files` Storage bucket.
 3. Existing rows in `public.admin_users` default to the `owner` role with `is_active = true`. To invite staff, create their account in **Authentication → Users**, then insert their UUID into `public.admin_users` with `role = 'staff'`.
+4. Also run `supabase/migrations/003_work_deletion_and_worker_role.sql` in the SQL Editor.
+   - Adds **Cancel Work** (`rpc_cancel_work_entry`) for owner & staff, preserving payment/audit history.
+   - Adds owner-only **Delete Work Permanently** (`rpc_delete_work_entry`), automatically blocked if active (non-reversed) payments exist.
+   - Restricts payment/expense reversals and silent `work_entries` deletion strictly to `owner` accounts.
+5. **Worker Desk (`/worker.html`)**: Staff accounts signing into either `/admin.html` or `/worker.html` are automatically routed to the simple mobile-friendly Worker Desk to add/update work, collect Cash/UPI/Bank payments, record shop expenses, and follow up on pending dues. Owners can switch between Full Admin and Worker View anytime.
+
 

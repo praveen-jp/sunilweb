@@ -9,6 +9,7 @@ import {
 import {
   getShopFileSignedUrl,
   getSupabaseClient,
+  isOwner,
   isSchemaMissingError,
   logAudit,
   uploadShopFile
@@ -36,7 +37,7 @@ function signedNetExpense(e) {
   return Number(e.amount || 0);
 }
 
-export async function openExpenseModal({ supplier = null, purchase = null, work = null, onSaved = null } = {}) {
+export async function openExpenseModal({ supplier = null, purchase = null, work = null, defaultDate = null, onSaved = null } = {}) {
   const client = getSupabaseClient();
   const { data: suppliers = [] } = await client.from("suppliers").select("id,name").order("name");
   const defaultCategory = supplier || purchase ? "supplier_payment" : "material";
@@ -72,7 +73,7 @@ export async function openExpenseModal({ supplier = null, purchase = null, work 
           </div>
           <div class="field">
             <label for="ex-date">Date</label>
-            <input id="ex-date" name="expense_date" type="date" value="${todayIST()}" required>
+            <input id="ex-date" name="expense_date" type="date" value="${escapeHtml(defaultDate || todayIST())}" required>
           </div>
           <div class="field span-2">
             <label for="ex-supplier">Supplier (optional)</label>
@@ -266,7 +267,7 @@ export async function renderFinanceView(ctx) {
                       <td class="num ${isRev ? "text-danger" : ""}">${isRev ? "-" : ""}${formatINR(p.amount)}</td>
                       <td class="actions">
                         ${p.entry_type !== "reversal" && !p.is_reversed
-                          ? `<button type="button" class="btn btn-ghost btn-sm" data-rev-pay="${escapeHtml(p.id)}">Reverse</button>`
+                          ? (isOwner() ? `<button type="button" class="btn btn-ghost btn-sm" data-rev-pay="${escapeHtml(p.id)}">Reverse</button>` : `<span class="muted" style="font-size:11px">Owner only</span>`)
                           : `<span class="muted" style="font-size:11px">${p.is_reversed ? "Reversed" : "Reversal entry"}</span>`}
                       </td>
                     </tr>
@@ -329,7 +330,7 @@ export async function renderFinanceView(ctx) {
                       <td class="actions">
                         ${ex.attachment_path ? `<button type="button" class="btn btn-ghost btn-sm" data-open-exp-file="${escapeHtml(ex.attachment_path)}">Bill</button>` : ""}
                         ${ex.category !== "reversal" && !ex.is_reversed
-                          ? `<button type="button" class="btn btn-ghost btn-sm" data-rev-exp="${escapeHtml(ex.id)}">Reverse</button>`
+                          ? (isOwner() ? `<button type="button" class="btn btn-ghost btn-sm" data-rev-exp="${escapeHtml(ex.id)}">Reverse</button>` : `<span class="muted" style="font-size:11px">Owner only</span>`)
                           : `<span class="muted" style="font-size:11px">${ex.is_reversed ? "Reversed" : "Reversal entry"}</span>`}
                       </td>
                     </tr>

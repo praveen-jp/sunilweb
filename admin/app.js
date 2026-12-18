@@ -1,11 +1,12 @@
 import { escapeHtml, t, todayIST } from "./i18n.js";
-import { getSupabaseClient, verifyAdminAccess } from "./supabase.js";
+import { getSupabaseClient, isOwner, verifyAdminAccess } from "./supabase.js";
 import { initOverlayControls, refreshIcons, toast } from "./ui.js";
 import { renderDashboardView, renderRemindersView } from "./dashboard.js";
 import { openWorkDrawer, openWorkModal, openPaymentModal, renderDailyWorkflowView, renderWorkRegisterView } from "./work.js";
 import { renderCustomersView } from "./customers.js";
 import { openExpenseModal, renderDailyClosingView, renderFinanceView } from "./finance.js";
 import { renderMaterialsView, renderSuppliersView } from "./inventory.js";
+import { renderWorkerDesk } from "./worker.js";
 import {
   renderAuditView,
   renderCatalogueView,
@@ -113,14 +114,42 @@ async function navigate(route, extraCtx = {}) {
   });
 }
 
+function openWorkerView(adminProfile) {
+  const appShell = document.getElementById("app-shell");
+  const workerRoot = document.getElementById("worker-root");
+  appShell.hidden = true;
+  workerRoot.hidden = false;
+  renderWorkerDesk({
+    root: workerRoot,
+    showBackToAdmin: isOwner(),
+    onBackToAdmin: () => {
+      workerRoot.hidden = true;
+      workerRoot.innerHTML = "";
+      appShell.hidden = false;
+      refreshCounts();
+      navigate(activeRoute);
+    },
+    onSignOut: async () => {
+      await getSupabaseClient().auth.signOut();
+      workerRoot.hidden = true;
+      workerRoot.innerHTML = "";
+      showWorkspace({ ok: false, reason: "no_session" });
+    },
+    userLabel: adminProfile?.display_name || "Staff"
+  });
+}
+
 function showWorkspace(accessResult) {
   const loginScreen = document.getElementById("login-screen");
   const appShell = document.getElementById("app-shell");
+  const workerRoot = document.getElementById("worker-root");
   const statusEl = document.getElementById("login-status");
 
   if (!accessResult.ok) {
     loginScreen.hidden = false;
     appShell.hidden = true;
+    workerRoot.hidden = true;
+    workerRoot.innerHTML = "";
     if (accessResult.reason === "missing_config") {
       statusEl.textContent = "Add your Supabase Project URL and anon key in supabase-config.js first.";
       statusEl.classList.add("error");
@@ -133,6 +162,15 @@ function showWorkspace(accessResult) {
   }
 
   loginScreen.hidden = true;
+
+  // Staff (workers) always go directly into the simple Worker Desk interface
+  if (!isOwner()) {
+    openWorkerView(accessResult.admin);
+    return;
+  }
+
+  workerRoot.hidden = true;
+  workerRoot.innerHTML = "";
   appShell.hidden = false;
 
   document.getElementById("admin-user-name").textContent = accessResult.admin.display_name || "Admin";
@@ -225,6 +263,11 @@ async function init() {
         navigate(activeRoute);
       }
     });
+  });
+
+  document.getElementById("switch-worker-btn")?.addEventListener("click", async () => {
+    const access = await verifyAdminAccess();
+    if (access.ok && isOwner()) openWorkerView(access.admin);
   });
 
   window.addEventListener("hashchange", () => {

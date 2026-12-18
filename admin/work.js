@@ -11,13 +11,17 @@ import {
 } from "./i18n.js";
 import { findOrCreateCustomer } from "./customers.js";
 import {
+  deleteShopFiles,
   getShopFileSignedUrl,
   getSupabaseClient,
+  isOwner,
   isSchemaMissingError,
   logAudit,
   uploadShopFile
 } from "./supabase.js";
 import {
+  closeDrawer,
+  confirmAction,
   exportCsv,
   openDrawer,
   openExternalSafe,
@@ -138,7 +142,7 @@ export async function openWorkModal({ work = null, quickWalkIn = false, onSaved 
           <div class="field">
             <label for="wf-status">Work Status</label>
             <select id="wf-status" name="status">
-              ${WORK_STATUS_ORDER.map((st) => `
+              ${WORK_STATUS_ORDER.filter((st) => isOwner() || st !== "cancelled").map((st) => `
                 <option value="${st}" ${(work?.status || "received") === st ? "selected" : ""}>${escapeHtml(t(`workStatuses.${st}`, st))}</option>
               `).join("")}
             </select>
@@ -194,6 +198,8 @@ export async function openWorkModal({ work = null, quickWalkIn = false, onSaved 
             let actualDelivery = String(fd.get("actual_delivery_date") || "") || null;
             if (newStatus === "delivered" && !actualDelivery) {
               actualDelivery = todayIST();
+            } else if (newStatus !== "delivered" && work.status === "delivered" && actualDelivery === work.actual_delivery_date) {
+              actualDelivery = null;
             }
             const updatePayload = {
               work_category: String(fd.get("work_category")),
@@ -292,7 +298,7 @@ export function openPaymentModal({ work = null, defaultType = "advance", onSaved
               <option value="final_payment" ${defaultType === "final_payment" ? "selected" : ""}>Final Payment</option>
               <option value="walk_in_sale" ${!work && defaultType === "walk_in_sale" ? "selected" : ""}>Walk-in Cash Sale</option>
               <option value="other_income">Other Shop Income</option>
-              <option value="refund">Customer Refund</option>
+              ${isOwner() ? `<option value="refund">Customer Refund</option>` : ""}
             </select>
           </div>
           <div class="field">
@@ -400,14 +406,16 @@ export async function openWorkDrawer(workId, onUpdated = null) {
           <div class="page-actions">
             ${waLink ? `<a class="btn btn-outline btn-sm" href="${safeUrl(waLink)}" target="_blank" rel="noopener"><i data-lucide="message-circle"></i><span>WhatsApp</span></a>` : ""}
             <button type="button" class="btn btn-outline btn-sm" id="wd-edit-btn"><i data-lucide="pencil"></i><span>Edit</span></button>
+            ${isOwner() && work.status !== "cancelled" ? `<button type="button" class="btn btn-ghost btn-sm" id="wd-cancel-btn"><i data-lucide="ban"></i><span>Cancel</span></button>` : ""}
+            ${isOwner() ? `<button type="button" class="btn btn-ghost btn-sm text-danger" id="wd-delete-btn"><i data-lucide="trash-2"></i><span>Delete</span></button>` : ""}
           </div>
         </div>
 
         <div class="form-grid" style="margin-bottom:12px">
           <div class="field">
             <label for="wd-status-select">Current Status</label>
-            <select id="wd-status-select">
-              ${WORK_STATUS_ORDER.map((st) => `<option value="${st}" ${work.status === st ? "selected" : ""}>${escapeHtml(t(`workStatuses.${st}`, st))}</option>`).join("")}
+            <select id="wd-status-select" ${!isOwner() && work.status === "cancelled" ? "disabled" : ""}>
+              ${WORK_STATUS_ORDER.filter((st) => isOwner() || st !== "cancelled" || work.status === "cancelled").map((st) => `<option value="${st}" ${work.status === st ? "selected" : ""}>${escapeHtml(t(`workStatuses.${st}`, st))}</option>`).join("")}
             </select>
           </div>
           <div class="field">
@@ -500,7 +508,10 @@ export async function openWorkDrawer(workId, onUpdated = null) {
             ${attachments.map((a) => `
               <li>
                 <span>${escapeHtml(a.file_name)}</span>
-                <button type="button" class="btn btn-ghost btn-sm" data-open-file="${escapeHtml(a.storage_path)}">Open</button>
+                <div style="display:flex;gap:6px">
+                  <button type="button" class="btn btn-ghost btn-sm" data-open-file="${escapeHtml(a.storage_path)}">Open</button>
+                  ${isOwner() ? `<button type="button" class="btn btn-ghost btn-sm text-danger" data-del-file="${escapeHtml(a.id)}" data-file-path="${escapeHtml(a.storage_path)}">Remove</button>` : ""}
+                </div>
               </li>
             `).join("")}
           </ul>
@@ -516,11 +527,14 @@ export async function openWorkDrawer(workId, onUpdated = null) {
         const updateData = { status: nextStatus };
         if (nextStatus === "delivered" && !work.actual_delivery_date) {
           updateData.actual_delivery_date = todayIST();
+        } else if (nextStatus !== "delivered" && work.status === "delivered") {
+          updateData.actual_delivery_date = null;
         }
         const { error } = await client.from("work_entries").update(updateData).eq("id", work.id);
         if (error) throw error;
         await logAudit("work", work.id, "change_status", { work_ref: work.work_ref, status: nextStatus });
         toast(`Status updated to ${t(`workStatuses.${nextStatus}`, nextStatus)}.`, "success");
+        openWorkDrawer(workId, onUpdated);
         if (onUpdated) onUpdated();
       } catch (err) {
         toast(err.message, "error");
@@ -535,6 +549,55 @@ export async function openWorkDrawer(workId, onUpdated = null) {
           if (onUpdated) onUpdated();
         }
       });
+    });
+
+    body.querySelector("#wd-cancel-btn")?.addEventListener("click", async () => {
+      const res = await confirmAction({
+        title: `Cancel ${work.work_ref}?`,
+        message: "This marks the work as Cancelled and preserves all payment & audit history.",
+        confirmLabel: "Cancel Work",
+        danger: true,
+        requireReason: true,
+        reasonLabel: "Reason for cancellation"
+      });
+      if (!res.confirmed) return;
+      try {
+        const { error } = await client.rpc("rpc_cancel_work_entry", {
+          p_work_id: work.id,
+          p_reason: res.reason
+        });
+        if (error) throw error;
+        toast(`${work.work_ref} cancelled.`, "success");
+        openWorkDrawer(workId, onUpdated);
+        if (onUpdated) onUpdated();
+      } catch (err) {
+        toast(err.message || "Could not cancel work.", "error");
+      }
+    });
+
+    body.querySelector("#wd-delete-btn")?.addEventListener("click", async () => {
+      const res = await confirmAction({
+        title: `Permanently delete ${work.work_ref}?`,
+        message: "This removes the work entry permanently (blocked automatically if active non-reversed payments exist). Use Cancel Work to keep historical records.",
+        confirmLabel: "Delete Permanently",
+        danger: true,
+        requireReason: true,
+        reasonLabel: "Reason for deleting"
+      });
+      if (!res.confirmed) return;
+      try {
+        const { data: result, error } = await client.rpc("rpc_delete_work_entry", {
+          p_work_id: work.id,
+          p_reason: res.reason
+        });
+        if (error) throw error;
+        await deleteShopFiles(result?.attachment_paths || []);
+        toast(`${work.work_ref} deleted permanently.`, "success");
+        closeDrawer();
+        if (onUpdated) onUpdated();
+      } catch (err) {
+        toast(err.message || "Could not delete work entry.", "error");
+      }
     });
 
     body.querySelector("#wd-collect-btn").addEventListener("click", () => {
@@ -599,6 +662,27 @@ export async function openWorkDrawer(workId, onUpdated = null) {
         }
       });
     });
+
+    body.querySelectorAll("[data-del-file]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const res = await confirmAction({
+          title: "Remove attachment?",
+          message: "This deletes the uploaded file from this work entry.",
+          confirmLabel: "Remove",
+          danger: true
+        });
+        if (!res.confirmed) return;
+        try {
+          const { error: dErr } = await client.from("work_attachments").delete().eq("id", btn.dataset.delFile);
+          if (dErr) throw dErr;
+          await deleteShopFiles([btn.dataset.filePath]);
+          toast("Attachment removed.", "success");
+          openWorkDrawer(workId, onUpdated);
+        } catch (err) {
+          toast(err.message, "error");
+        }
+      });
+    });
   } catch (err) {
     document.getElementById("drawer-body").innerHTML = `<p class="form-status error">${escapeHtml(err.message)}</p>`;
   }
@@ -630,6 +714,7 @@ export async function renderWorkRegisterView(ctx) {
         if (activeTab === "ongoing" && !ONGOING_STATUSES.has(w.status)) return false;
         if (activeTab === "completed" && !["completed", "ready_for_delivery"].includes(w.status)) return false;
         if (activeTab === "delivered" && w.status !== "delivered") return false;
+        if (activeTab === "cancelled" && w.status !== "cancelled") return false;
         if (activeTab === "overdue" && !isOverdue(w)) return false;
         if (categoryFilter !== "all" && w.work_category !== categoryFilter) return false;
         if (!q) return true;
@@ -700,8 +785,9 @@ export async function renderWorkRegisterView(ctx) {
                     <td class="num">${formatINR(w.total_collected)}</td>
                     <td class="num ${w.balance_due > 0 ? "text-danger" : ""}">${formatINR(w.balance_due)}</td>
                     <td class="actions">
-                      <button type="button" class="btn btn-ghost btn-sm" data-collect="${escapeHtml(w.id)}">Pay</button>
+                      ${w.status !== "cancelled" ? `<button type="button" class="btn btn-ghost btn-sm" data-collect="${escapeHtml(w.id)}">Pay</button>` : ""}
                       <button type="button" class="btn btn-ghost btn-sm" data-open-work="${escapeHtml(w.id)}">Open</button>
+                      ${isOwner() ? `<button type="button" class="btn btn-ghost btn-sm text-danger" data-del-work="${escapeHtml(w.id)}" title="Delete work entry">Delete</button>` : ""}
                     </td>
                   </tr>
                 `;
@@ -734,6 +820,34 @@ export async function renderWorkRegisterView(ctx) {
           }
         });
       });
+      host.querySelectorAll("[data-del-work]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const w = works.find((item) => item.id === btn.dataset.delWork);
+          if (!w) return;
+          const res = await confirmAction({
+            title: `Permanently delete ${w.work_ref}?`,
+            message: "Work entries with active payments cannot be deleted — reverse those payments first or cancel the work instead.",
+            confirmLabel: "Delete Permanently",
+            danger: true,
+            requireReason: true,
+            reasonLabel: "Reason for deleting"
+          });
+          if (!res.confirmed) return;
+          try {
+            const { data: result, error: rpcErr } = await client.rpc("rpc_delete_work_entry", {
+              p_work_id: w.id,
+              p_reason: res.reason
+            });
+            if (rpcErr) throw rpcErr;
+            await deleteShopFiles(result?.attachment_paths || []);
+            toast(`${w.work_ref} deleted.`, "success");
+            renderWorkRegisterView(ctx);
+            refreshCounts();
+          } catch (err) {
+            toast(err.message || "Could not delete work.", "error");
+          }
+        });
+      });
     };
 
     const counts = {
@@ -743,6 +857,7 @@ export async function renderWorkRegisterView(ctx) {
       ongoing: works.filter((w) => ONGOING_STATUSES.has(w.status)).length,
       completed: works.filter((w) => ["completed", "ready_for_delivery"].includes(w.status)).length,
       delivered: works.filter((w) => w.status === "delivered").length,
+      cancelled: works.filter((w) => w.status === "cancelled").length,
       overdue: works.filter(isOverdue).length
     };
 
@@ -770,7 +885,8 @@ export async function renderWorkRegisterView(ctx) {
           ["ongoing", `Ongoing (${counts.ongoing})`],
           ["completed", `Completed / Ready (${counts.completed})`],
           ["delivered", `Delivered (${counts.delivered})`],
-          ["overdue", `Overdue (${counts.overdue})`]
+          ["overdue", `Overdue (${counts.overdue})`],
+          ["cancelled", `Cancelled (${counts.cancelled})`]
         ].map(([key, label]) => `
           <button type="button" class="tab-btn ${key === "all" ? "active" : ""}" data-tab="${key}">${label}</button>
         `).join("")}

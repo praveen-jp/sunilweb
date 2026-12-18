@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#17324D">
+  <title>Worker Desk | Sunil Stickering &amp; Digitals</title>
+  <link rel="icon" href="/favicon.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/admin.css">
+</head>
+<body class="admin-body" data-force-worker="true">
+  <div id="login-screen" class="login-screen">
+    <header class="login-topbar">
+      <a class="brand-lockup" href="/index.html">
+        <span class="brand-mark"><img src="/sunil-s-header.svg" alt=""></span>
+        <span><strong>SUNIL</strong><small>WORKER DESK</small></span>
+      </a>
+      <a href="/admin.html" class="btn btn-ghost btn-sm">
+        <i data-lucide="shield"></i>
+        <span>Full Admin</span>
+      </a>
+    </header>
+
+    <main class="login-wrap">
+      <section class="login-card" aria-labelledby="login-title">
+        <p class="eyebrow">SHOP FLOOR · NARASARAOPET</p>
+        <h1 id="login-title">Worker Sign In</h1>
+        <p class="muted">Sign in with your staff or owner account to add work, update job status, and record daily Cash / UPI collections and expenses.</p>
+
+        <form id="login-form" class="stack-form">
+          <div class="field">
+            <label for="login-email">Email address</label>
+            <input id="login-email" type="email" name="email" autocomplete="username" required placeholder="staff@example.com">
+          </div>
+          <div class="field">
+            <label for="login-password">Password</label>
+            <input id="login-password" type="password" name="password" autocomplete="current-password" required placeholder="Enter password">
+          </div>
+          <button class="btn btn-accent btn-block" id="login-submit" type="submit">
+            <i data-lucide="log-in"></i>
+            <span>Open Worker Desk</span>
+          </button>
+          <p class="form-status" id="login-status" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <div id="worker-root" hidden></div>
+
+  <div id="modal-backdrop" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow" id="modal-eyebrow"></p>
+          <h2 id="modal-title">Modal</h2>
+        </div>
+        <button type="button" class="icon-btn" id="modal-close" aria-label="Close dialog">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="confirm-backdrop" class="modal-backdrop confirm-backdrop" hidden>
+    <div class="modal modal-sm" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+      <div class="modal-header"><h2 id="confirm-title">Confirm Action</h2></div>
+      <div class="modal-body">
+        <p id="confirm-message" class="confirm-message"></p>
+        <div id="confirm-extra"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-outline" id="confirm-cancel">Cancel</button>
+          <button type="button" class="btn btn-primary" id="confirm-ok">Confirm</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+  <script src="/supabase-config.js"></script>
+  <script type="module" src="/admin/worker-entry.js"></script>
+</body>
+</html>

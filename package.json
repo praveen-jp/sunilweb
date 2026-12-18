@@ -7,7 +7,7 @@
     "dev": "node server.js",
     "build": "node scripts/build.js",
     "start": "node server.js",
-    "lint": "node --check server.js && node --check scripts/build.js && node --check script.js && node --check supabase-config.js && node --check admin/app.js && node --check admin/i18n.js && node --check admin/supabase.js && node --check admin/ui.js && node --check admin/dashboard.js && node --check admin/work.js && node --check admin/customers.js && node --check admin/finance.js && node --check admin/inventory.js && node --check admin/web.js"
+    "lint": "node --check server.js && node --check scripts/build.js && node --check script.js && node --check supabase-config.js && node --check admin/app.js && node --check admin/i18n.js && node --check admin/supabase.js && node --check admin/ui.js && node --check admin/dashboard.js && node --check admin/work.js && node --check admin/customers.js && node --check admin/finance.js && node --check admin/inventory.js && node --check admin/web.js && node --check admin/worker.js && node --check admin/worker-entry.js"
   },
   "dependencies": {
     "express": "^4.21.2"
