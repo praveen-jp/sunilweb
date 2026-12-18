@@ -2,72 +2,247 @@
 <html lang="en-IN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
-  <meta name="theme-color" content="#172b43">
-  <title>Catalogue Admin | Sunil Stickering &amp; Digitals</title>
-  <link rel="icon" href="favicon.png" type="image/png">
+  <meta name="theme-color" content="#17324D">
+  <title>Business Management | Sunil Stickering &amp; Digitals</title>
+  <link rel="icon" href="/favicon.png" type="image/png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="admin.css">
+  <link rel="stylesheet" href="/admin.css">
 </head>
 <body class="admin-body">
-  <header class="admin-header">
-    <a class="admin-brand" href="index.html"><span class="brand-mark"><img src="/sunil-s-header.svg" alt=""></span><span><strong>SUNIL</strong><small>STICKERING &amp; DIGITALS</small></span></a>
-    <a href="index.html" class="back-link">View website ↗</a>
-  </header>
-  <main class="admin-main">
-    <section class="login-panel" id="login-panel">
-      <p class="admin-eyebrow">We're Since 1998</p>
-      <h1>Hello Admin,</h1>
-      <p class="muted">Sign in with an authorised administrator account.</p>
-      <form id="login-form" class="admin-form">
-        <label>Email address<input type="email" name="email" autocomplete="username" required></label>
-        <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
-        <button class="admin-button" type="submit">Sign in</button>
-        <p class="status" id="login-status" role="status" aria-live="polite"></p>
-      </form>
-    </section>
+  <!-- Sign In Screen -->
+  <div id="login-screen" class="login-screen">
+    <header class="login-topbar">
+      <a class="brand-lockup" href="/index.html">
+        <span class="brand-mark"><img src="/sunil-s-header.svg" alt=""></span>
+        <span><strong>SUNIL</strong><small>STICKERING &amp; DIGITALS</small></span>
+      </a>
+      <a href="/index.html" class="btn btn-ghost btn-sm">
+        <i data-lucide="external-link"></i>
+        <span>Public Website</span>
+      </a>
+    </header>
 
-    <section class="dashboard" id="dashboard" hidden>
-      <div class="dashboard-heading"><div><p class="admin-eyebrow">PRODUCT CATALOGUE</p><h1>Manage products</h1><p class="muted">Add, edit, publish, hide or remove products. No prices are collected or displayed.</p></div><button class="quiet-button" id="sign-out" type="button">Sign out</button></div>
-      <div class="dashboard-grid">
-        <section class="admin-card">
-          <div class="card-heading"><div><p class="admin-eyebrow">PRODUCT DETAILS</p><h2 id="product-form-title">Add a product</h2></div><button class="quiet-button" id="reset-form" type="button">Clear</button></div>
-          <form id="product-form" class="admin-form">
-            <input type="hidden" name="id">
-            <label>Product name<input name="name" type="text" maxlength="90" required placeholder="e.g. Custom Acrylic Name Plate"></label>
-            <label>Category<select name="category_id" id="category-select"><option value="">Choose a category</option></select></label>
-            <label>Description<textarea name="description" rows="4" maxlength="350" required placeholder="Briefly describe the product and possible customisation."></textarea></label>
-            <label>Product photograph<input name="image" type="file" accept="image/jpeg,image/png,image/webp"><small>JPG, PNG or WebP. Maximum 5 MB. Upload actual product photographs.</small></label>
-            <label>Image description (alt text)<input name="alt_text" type="text" maxlength="140" placeholder="Describe what is visible in the photograph"></label>
-            <label class="check-label"><input name="is_active" type="checkbox" checked> Show this product on the public website</label>
-            <div class="form-actions"><button class="admin-button" type="submit" id="save-product">Save product</button><span class="status" id="product-status" role="status" aria-live="polite"></span></div>
-          </form>
-        </section>
+    <main class="login-wrap">
+      <section class="login-card" aria-labelledby="login-title">
+        <p class="eyebrow">BUSINESS MANAGEMENT SYSTEM · NARASARAOPET</p>
+        <h1 id="login-title">Admin Sign In</h1>
+        <p class="muted">Sign in with an authorised Sunil Stickering &amp; Digitals administrator account to manage shop operations and website content.</p>
 
-        <section class="admin-card category-card">
-          <p class="admin-eyebrow">ORGANISE THE CATALOGUE</p><h2>Product categories</h2>
-          <form id="category-form" class="category-form">
-            <label class="sr-only" for="new-category">New category name</label>
-            <input id="new-category" name="name" type="text" maxlength="50" placeholder="e.g. Acrylic Gifts" required>
-            <button class="admin-button secondary-button" type="submit">Add category</button>
-          </form>
-          <p class="status" id="category-status" role="status" aria-live="polite"></p>
-          <div class="category-list" id="category-list"></div>
-          <p class="fine-print">Categories can be created as needed. Products can be assigned to a category when added or edited.</p>
-        </section>
+        <form id="login-form" class="stack-form">
+          <div class="field">
+            <label for="login-email">Email address</label>
+            <input id="login-email" type="email" name="email" autocomplete="username" required placeholder="admin@example.com">
+          </div>
+          <div class="field">
+            <label for="login-password">Password</label>
+            <input id="login-password" type="password" name="password" autocomplete="current-password" required placeholder="Enter password">
+          </div>
+          <button class="btn btn-primary btn-block" id="login-submit" type="submit">
+            <i data-lucide="log-in"></i>
+            <span>Sign in to Workspace</span>
+          </button>
+          <p class="form-status" id="login-status" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <!-- Main Workspace Shell -->
+  <div id="app-shell" class="app-shell" hidden>
+    <div id="sidebar-overlay" class="sidebar-overlay" hidden></div>
+
+    <aside id="app-sidebar" class="sidebar" aria-label="Admin workspace navigation">
+      <div class="sidebar-header">
+        <a class="brand-lockup" href="#dashboard">
+          <span class="brand-mark"><img src="/sunil-s-header.svg" alt=""></span>
+          <span><strong>SUNIL</strong><small>SHOP &amp; WEB ADMIN</small></span>
+        </a>
+        <button id="sidebar-close" class="icon-btn mobile-only" type="button" aria-label="Close navigation">
+          <i data-lucide="x"></i>
+        </button>
       </div>
 
-      <section class="admin-card inventory-card">
-        <div class="card-heading"><div><p class="admin-eyebrow">LIVE CATALOGUE CONTENT</p><h2>All products <span class="count" id="product-count">0</span></h2></div><button class="quiet-button" id="refresh-products" type="button">Refresh list ↻</button></div>
-        <div id="product-list" class="product-list"><p class="muted">Loading products…</p></div>
-      </section>
-    </section>
-  </main>
+      <nav class="sidebar-nav" id="sidebar-nav">
+        <div class="nav-group">
+          <p class="nav-group-label">Overview</p>
+          <button class="nav-item active" type="button" data-route="dashboard">
+            <i data-lucide="layout-dashboard"></i><span>Dashboard</span>
+          </button>
+          <button class="nav-item" type="button" data-route="reminders">
+            <i data-lucide="bell"></i><span>Reminders</span>
+            <span class="nav-counter" id="nav-count-reminders" hidden>0</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <p class="nav-group-label">Shop Management</p>
+          <button class="nav-item" type="button" data-route="work">
+            <i data-lucide="clipboard-list"></i><span>Shop Work Register</span>
+            <span class="nav-counter" id="nav-count-work" hidden>0</span>
+          </button>
+          <button class="nav-item" type="button" data-route="workflow">
+            <i data-lucide="columns-3"></i><span>Daily Workflow</span>
+          </button>
+          <button class="nav-item" type="button" data-route="customers">
+            <i data-lucide="users"></i><span>Customers</span>
+          </button>
+          <button class="nav-item" type="button" data-route="finance">
+            <i data-lucide="indian-rupee"></i><span>Finance &amp; Cashbook</span>
+          </button>
+          <button class="nav-item" type="button" data-route="materials">
+            <i data-lucide="boxes"></i><span>Materials &amp; Inventory</span>
+            <span class="nav-counter warn" id="nav-count-lowstock" hidden>0</span>
+          </button>
+          <button class="nav-item" type="button" data-route="suppliers">
+            <i data-lucide="truck"></i><span>Suppliers &amp; Purchases</span>
+          </button>
+          <button class="nav-item" type="button" data-route="closing">
+            <i data-lucide="check-square"></i><span>Daily Closing</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <p class="nav-group-label">Web Management</p>
+          <button class="nav-item" type="button" data-route="enquiries">
+            <i data-lucide="inbox"></i><span>Enquiries</span>
+            <span class="nav-counter" id="nav-count-enquiries" hidden>0</span>
+          </button>
+          <button class="nav-item" type="button" data-route="catalogue">
+            <i data-lucide="package"></i><span>Product Catalogue</span>
+          </button>
+          <button class="nav-item" type="button" data-route="categories">
+            <i data-lucide="tags"></i><span>Categories</span>
+          </button>
+          <button class="nav-item" type="button" data-route="gallery">
+            <i data-lucide="images"></i><span>Gallery &amp; Services</span>
+          </button>
+          <button class="nav-item" type="button" data-route="reviews-seo">
+            <i data-lucide="globe"></i><span>Google Reviews &amp; SEO</span>
+          </button>
+          <button class="nav-item" type="button" data-route="settings">
+            <i data-lucide="sliders-horizontal"></i><span>Website Settings</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <p class="nav-group-label">System</p>
+          <button class="nav-item" type="button" data-route="staff">
+            <i data-lucide="shield-check"></i><span>Staff &amp; Access</span>
+          </button>
+          <button class="nav-item" type="button" data-route="audit">
+            <i data-lucide="history"></i><span>Audit Log</span>
+          </button>
+        </div>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-summary">
+          <span class="user-name" id="admin-user-name">Administrator</span>
+          <span class="user-role" id="admin-user-role">Owner · IST</span>
+        </div>
+        <button id="sign-out-btn" class="btn btn-ghost btn-sm" type="button" title="Sign out">
+          <i data-lucide="log-out"></i>
+          <span>Sign out</span>
+        </button>
+      </div>
+    </aside>
+
+    <div class="main-column">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="sidebar-open" class="icon-btn mobile-only" type="button" aria-label="Open navigation">
+            <i data-lucide="menu"></i>
+          </button>
+          <div class="breadcrumbs" id="topbar-breadcrumbs">
+            <span class="crumb-workspace">Overview</span>
+            <span class="crumb-sep">/</span>
+            <strong class="crumb-page">Dashboard</strong>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-accent btn-sm" type="button" id="quick-work-btn">
+            <i data-lucide="plus"></i><span>Walk-In Work</span>
+          </button>
+          <button class="btn btn-outline btn-sm" type="button" id="quick-payment-btn">
+            <i data-lucide="indian-rupee"></i><span>Payment</span>
+          </button>
+          <button class="btn btn-outline btn-sm" type="button" id="quick-expense-btn">
+            <i data-lucide="receipt"></i><span>Expense</span>
+          </button>
+          <a class="btn btn-ghost btn-sm hide-sm" href="/index.html" target="_blank" rel="noopener">
+            <i data-lucide="external-link"></i><span>Website</span>
+          </a>
+        </div>
+      </header>
+
+      <div class="print-only print-banner">
+        <strong>Sunil Stickering &amp; Digitals</strong> — Business Management Report (Narasaraopet, AP) · Generated <span id="print-timestamp"></span>
+      </div>
+
+      <main id="view-root" class="view-root" tabindex="-1">
+        <div class="loading-panel">Loading workspace…</div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Slide-over Drawer (Detail & Forms) -->
+  <div id="drawer-backdrop" class="drawer-backdrop" hidden>
+    <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+      <div class="drawer-header">
+        <div>
+          <p class="eyebrow" id="drawer-eyebrow"></p>
+          <h2 id="drawer-title">Details</h2>
+        </div>
+        <button type="button" class="icon-btn" id="drawer-close" aria-label="Close panel">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div class="drawer-body" id="drawer-body"></div>
+    </aside>
+  </div>
+
+  <!-- Modal Dialog -->
+  <div id="modal-backdrop" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow" id="modal-eyebrow"></p>
+          <h2 id="modal-title">Modal</h2>
+        </div>
+        <button type="button" class="icon-btn" id="modal-close" aria-label="Close dialog">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Confirmation Dialog (replaces window.confirm) -->
+  <div id="confirm-backdrop" class="modal-backdrop confirm-backdrop" hidden>
+    <div class="modal modal-sm" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+      <div class="modal-header">
+        <h2 id="confirm-title">Confirm Action</h2>
+      </div>
+      <div class="modal-body">
+        <p id="confirm-message" class="confirm-message"></p>
+        <div id="confirm-extra"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-outline" id="confirm-cancel">Cancel</button>
+          <button type="button" class="btn btn-primary" id="confirm-ok">Confirm</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="supabase-config.js"></script>
-  <script src="admin.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+  <script src="/supabase-config.js"></script>
+  <script type="module" src="/admin/app.js"></script>
 </body>
 </html>

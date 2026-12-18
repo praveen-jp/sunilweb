@@ -1,0 +1,771 @@
+import {
+  LOCALE_STORAGE_KEY,
+  WORK_CATEGORIES,
+  escapeHtml,
+  formatDateIN,
+  formatDateTimeIN,
+  getLocale,
+  safeUrl,
+  slugify,
+  statusTone
+} from "./i18n.js";
+import {
+  getCurrentAdminProfile,
+  getSupabaseClient,
+  isSchemaMissingError,
+  logAudit,
+  uploadPublicProductImage
+} from "./supabase.js";
+import {
+  confirmAction,
+  openModal,
+  refreshIcons,
+  renderEmptyState,
+  renderMigrationNotice,
+  toast
+} from "./ui.js";
+import { openWorkDrawer } from "./work.js";
+
+// 1. Enquiries Inbox + Convert to Shop Work (no duplicate customer)
+export async function renderEnquiriesView(ctx) {
+  const { root, refreshCounts } = ctx;
+  root.innerHTML = `<div class="loading-panel">Loading Enquiries…</div>`;
+  const client = getSupabaseClient();
+
+  try {
+    const [{ data: enquiries = [], error }, { data: products = [] }] = await Promise.all([
+      client.from("enquiries").select("*, products(name)").order("created_at", { ascending: false }),
+      client.from("products").select("id,name").order("name")
+    ]);
+    if (error) throw error;
+
+    root.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1>Enquiries Inbox</h1>
+          <p class="page-subtitle">Review website, WhatsApp, phone, or walk-in enquiries and convert accepted ones into Shop Work entries without duplicating customers.</p>
+        </div>
+        <div class="page-actions">
+          <button type="button" class="btn btn-accent" id="add-enq-btn"><i data-lucide="plus"></i><span>Log Enquiry</span></button>
+        </div>
+      </div>
+
+      ${enquiries.length ? `
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Ref</th><th>Date</th><th>Customer</th><th>Source &amp; Product</th><th>Enquiry</th><th>Status</th><th class="actions">Actions</th></tr></thead>
+            <tbody>
+              ${enquiries.map((e) => `
+                <tr>
+                  <td class="tabular"><strong>${escapeHtml(e.enquiry_ref)}</strong></td>
+                  <td class="tabular">${formatDateIN(e.created_at)}</td>
+                  <td><strong>${escapeHtml(e.customer_name)}</strong><div class="muted tabular" style="font-size:11px">${escapeHtml(e.customer_phone || e.customer_email || "—")}</div></td>
+                  <td><div>${escapeHtml(e.source.toUpperCase())}</div>${e.products?.name ? `<div class="muted" style="font-size:11px">${escapeHtml(e.products.name)}</div>` : ""}</td>
+                  <td><strong>${escapeHtml(e.subject)}</strong>${e.message ? `<div class="muted" style="font-size:11px">${escapeHtml(e.message)}</div>` : ""}</td>
+                  <td><span class="status-label ${statusTone(e.status)}">${escapeHtml(e.status)}</span></td>
+                  <td class="actions">
+                    ${e.converted_work_id
+                      ? `<button type="button" class="btn btn-ghost btn-sm" data-open-conv-work="${escapeHtml(e.converted_work_id)}">Open Work</button>`
+                      : `
+                        <button type="button" class="btn btn-teal btn-sm" data-convert-enq="${escapeHtml(e.id)}">Convert to Work</button>
+                        ${e.status !== "closed" ? `<button type="button" class="btn btn-ghost btn-sm" data-close-enq="${escapeHtml(e.id)}">Close</button>` : ""}
+                      `}
+                  </td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      ` : renderEmptyState({
+        icon: "inbox",
+        title: "No enquiries logged yet",
+        description: "Log customer enquiries received via WhatsApp, phone, or website to track and convert them into Shop Work entries.",
+        actionHtml: `<button type="button" class="btn btn-accent btn-sm" id="empty-add-enq">Log First Enquiry</button>`
+      })}
+    `;
+
+    refreshIcons(root);
+    const openNewEnq = () => {
+      openModal({
+        eyebrow: "WEB MANAGEMENT",
+        title: "Log Customer Enquiry",
+        html: `
+          <form id="enq-form" class="stack-form">
+            <div class="form-grid">
+              <div class="field"><label>Customer Name *</label><input name="customer_name" type="text" required></div>
+              <div class="field"><label>Phone / WhatsApp</label><input name="customer_phone" type="tel"></div>
+              <div class="field"><label>Source</label><select name="source"><option value="whatsapp">WhatsApp</option><option value="phone">Phone Call</option><option value="website">Website</option><option value="walk_in">Walk-In</option><option value="other">Other</option></select></div>
+              <div class="field"><label>Related Catalogue Product</label><select name="product_id"><option value="">-- Optional --</option>${products.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join("")}</select></div>
+              <div class="field span-2"><label>Subject / Item Needed *</label><input name="subject" type="text" required placeholder="e.g. Shop LED board 6x3 ft"></div>
+              <div class="field span-2"><label>Details / Message</label><textarea name="message" rows="3"></textarea></div>
+            </div>
+            <div class="modal-actions"><button type="submit" class="btn btn-primary">Save Enquiry</button></div>
+          </form>
+        `,
+        onMount(body, close) {
+          body.querySelector("#enq-form").addEventListener("submit", async (ev) => {
+            ev.preventDefault();
+            const fd = new FormData(ev.currentTarget);
+            const { error: insErr } = await client.from("enquiries").insert({
+              customer_name: String(fd.get("customer_name") || "").trim(),
+              customer_phone: String(fd.get("customer_phone") || "").trim() || null,
+              source: String(fd.get("source")),
+              product_id: String(fd.get("product_id") || "") || null,
+              subject: String(fd.get("subject") || "").trim(),
+              message: String(fd.get("message") || "").trim()
+            });
+            if (insErr) { toast(insErr.message, "error"); return; }
+            toast("Enquiry logged.", "success");
+            close();
+            renderEnquiriesView(ctx);
+            refreshCounts();
+          });
+        }
+      });
+    };
+
+    root.querySelector("#add-enq-btn")?.addEventListener("click", openNewEnq);
+    root.querySelector("#empty-add-enq")?.addEventListener("click", openNewEnq);
+
+    root.querySelectorAll("[data-open-conv-work]").forEach((btn) => {
+      btn.addEventListener("click", () => openWorkDrawer(btn.dataset.openConvWork, () => renderEnquiriesView(ctx)));
+    });
+
+    root.querySelectorAll("[data-close-enq]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const { error: updErr } = await client.from("enquiries").update({ status: "closed" }).eq("id", btn.dataset.closeEnq);
+        if (updErr) { toast(updErr.message, "error"); return; }
+        renderEnquiriesView(ctx);
+        refreshCounts();
+      });
+    });
+
+    root.querySelectorAll("[data-convert-enq]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const enq = enquiries.find((item) => item.id === btn.dataset.convertEnq);
+        if (!enq) return;
+        openModal({
+          eyebrow: `CONVERT ${enq.enquiry_ref}`,
+          title: "Accept & Convert to Shop Work",
+          html: `
+            <form id="conv-form" class="stack-form">
+              <p class="muted" style="font-size:12px">Reuses or links customer <strong>${escapeHtml(enq.customer_name)}</strong> automatically without creating duplicates.</p>
+              <div class="form-grid">
+                <div class="field"><label>Work Category *</label><select name="work_category">${WORK_CATEGORIES.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("")}</select></div>
+                <div class="field"><label>Agreed Amount (₹)</label><input name="agreed_amount" type="number" step="0.01" min="0" value="0"></div>
+                <div class="field span-2"><label>Work Title *</label><input name="title" type="text" required value="${escapeHtml(enq.subject)}"></div>
+                <div class="field"><label>Expected Completion</label><input name="expected_completion_date" type="date"></div>
+                <div class="field span-2"><label>Specifications</label><textarea name="specifications" rows="2">${escapeHtml(enq.message || "")}</textarea></div>
+              </div>
+              <div class="modal-actions"><button type="submit" class="btn btn-accent">Create Shop Work Entry</button></div>
+            </form>
+          `,
+          onMount(body, close) {
+            body.querySelector("#conv-form").addEventListener("submit", async (ev) => {
+              ev.preventDefault();
+              const fd = new FormData(ev.currentTarget);
+              const { data: work, error: rpcErr } = await client.rpc("rpc_convert_enquiry_to_work", {
+                p_enquiry_id: enq.id,
+                p_work_category: String(fd.get("work_category")),
+                p_title: String(fd.get("title") || "").trim(),
+                p_agreed_amount: Number(fd.get("agreed_amount") || 0),
+                p_expected_completion_date: String(fd.get("expected_completion_date") || "") || null,
+                p_specifications: String(fd.get("specifications") || "").trim()
+              });
+              if (rpcErr) { toast(rpcErr.message, "error"); return; }
+              toast(`Converted to ${work.work_ref}.`, "success");
+              close();
+              renderEnquiriesView(ctx);
+              refreshCounts();
+            });
+          }
+        });
+      });
+    });
+  } catch (err) {
+    if (isSchemaMissingError(err)) {
+      root.innerHTML = renderMigrationNotice();
+    } else {
+      root.innerHTML = `<p class="form-status error">${escapeHtml(err.message)}</p>`;
+    }
+  }
+}
+
+// 2. Product Catalogue (Preserves public website integration + adds ordering & image removal)
+export async function renderCatalogueView(ctx) {
+  const { root } = ctx;
+  root.innerHTML = `<div class="loading-panel">Loading Product Catalogue…</div>`;
+  const client = getSupabaseClient();
+
+  try {
+    const [{ data: products = [], error: pErr }, { data: categories = [], error: cErr }] = await Promise.all([
+      client.from("products").select("*, categories(id,name,slug)").order("display_order", { ascending: true }).order("created_at", { ascending: false }),
+      client.from("categories").select("*").order("display_order").order("name")
+    ]);
+    if (pErr) throw pErr;
+    if (cErr) throw cErr;
+
+    const openProductModal = (product = null) => {
+      const isEdit = !!product;
+      openModal({
+        eyebrow: "PUBLIC WEBSITE CATALOGUE",
+        title: isEdit ? `Edit ${product.name}` : "Add Public Product",
+        html: `
+          <form id="prod-form" class="stack-form">
+            <div class="form-grid">
+              <div class="field span-2"><label>Product Name *</label><input name="name" type="text" required maxlength="90" value="${escapeHtml(product?.name || "")}"></div>
+              <div class="field">
+                <label>Category</label>
+                <select name="category_id">
+                  <option value="">Uncategorised</option>
+                  ${categories.map((c) => `<option value="${escapeHtml(c.id)}" ${product?.category_id === c.id ? "selected" : ""}>${escapeHtml(c.name)}</option>`).join("")}
+                </select>
+              </div>
+              <div class="field"><label>Display Order</label><input name="display_order" type="number" value="${escapeHtml(product?.display_order ?? products.length + 1)}"></div>
+              <div class="field span-2"><label>Description *</label><textarea name="description" rows="3" required maxlength="350">${escapeHtml(product?.description || "")}</textarea></div>
+              <div class="field span-2">
+                <label>Actual Product Photograph (JPG, PNG, WebP · max 5 MB)</label>
+                <input name="image" type="file" accept="image/jpeg,image/png,image/webp">
+                ${product?.image_url ? `<label class="check-row" style="margin-top:6px"><input type="checkbox" name="remove_image"><span>Remove existing photograph</span></label>` : ""}
+              </div>
+              <div class="field span-2"><label>Image Alt Text</label><input name="alt_text" type="text" maxlength="140" value="${escapeHtml(product?.alt_text || "")}"></div>
+              <div class="field span-2"><label class="check-row"><input type="checkbox" name="is_active" ${product ? (product.is_active ? "checked" : "") : "checked"}><span>Visible on public website (no prices displayed)</span></label></div>
+            </div>
+            <div class="modal-actions"><button type="submit" class="btn btn-primary" id="prod-save">${isEdit ? "Update Product" : "Save Product"}</button></div>
+          </form>
+        `,
+        onMount(body, close) {
+          body.querySelector("#prod-form").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const btn = body.querySelector("#prod-save");
+            const fd = new FormData(e.currentTarget);
+            btn.disabled = true;
+            try {
+              let imageUrl = product?.image_url || null;
+              if (fd.get("remove_image") === "on") imageUrl = null;
+              const file = fd.get("image");
+              if (file && file.name) {
+                imageUrl = await uploadPublicProductImage(file);
+              }
+              const name = String(fd.get("name") || "").trim();
+              const payload = {
+                name,
+                description: String(fd.get("description") || "").trim(),
+                category_id: String(fd.get("category_id") || "") || null,
+                display_order: Number(fd.get("display_order") || 0),
+                image_url: imageUrl,
+                alt_text: String(fd.get("alt_text") || name).trim(),
+                is_active: fd.get("is_active") === "on"
+              };
+              if (isEdit) {
+                const { error: uErr } = await client.from("products").update(payload).eq("id", product.id);
+                if (uErr) throw uErr;
+                await logAudit("product", product.id, "update_product", { name });
+              } else {
+                payload.slug = `${slugify(name)}-${crypto.randomUUID().slice(0, 6)}`;
+                const { data: created, error: iErr } = await client.from("products").insert(payload).select("id").single();
+                if (iErr) throw iErr;
+                await logAudit("product", created.id, "create_product", { name });
+              }
+              toast("Catalogue product saved.", "success");
+              close();
+              renderCatalogueView(ctx);
+            } catch (err) {
+              toast(err.message, "error");
+            } finally {
+              btn.disabled = false;
+            }
+          });
+        }
+      });
+    };
+
+    root.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1>Product Catalogue</h1>
+          <p class="page-subtitle">Manages the live product showcase on sunildigitals.vercel.app (enquiry-only, no prices).</p>
+        </div>
+        <div class="page-actions">
+          <button type="button" class="btn btn-accent" id="add-prod-btn"><i data-lucide="plus"></i><span>Add Product</span></button>
+        </div>
+      </div>
+
+      ${products.length ? `
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Photo</th><th>Product</th><th>Category</th><th class="num">Order</th><th>Visibility</th><th class="actions">Actions</th></tr></thead>
+            <tbody>
+              ${products.map((p) => `
+                <tr>
+                  <td>${p.image_url ? `<img class="photo-thumb" src="${safeUrl(p.image_url)}" alt="">` : `<div class="photo-placeholder">Photo needed</div>`}</td>
+                  <td><strong>${escapeHtml(p.name)}</strong><div class="muted" style="font-size:11px">${escapeHtml(p.description)}</div></td>
+                  <td>${escapeHtml(p.categories?.name || "Uncategorised")}</td>
+                  <td class="num">${p.display_order}</td>
+                  <td><span class="status-label ${p.is_active ? "success" : "warn"}">${p.is_active ? "Published" : "Hidden"}</span></td>
+                  <td class="actions">
+                    <button type="button" class="btn btn-ghost btn-sm" data-edit-prod="${escapeHtml(p.id)}">Edit</button>
+                    <button type="button" class="btn btn-ghost btn-sm text-danger" data-del-prod="${escapeHtml(p.id)}">Delete</button>
+                  </td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      ` : renderEmptyState({ icon: "package", title: "No database products yet", description: "Add products with real shop photographs to replace the starter catalogue on the public website." })}
+    `;
+
+    refreshIcons(root);
+    root.querySelector("#add-prod-btn").addEventListener("click", () => openProductModal(null));
+    root.querySelectorAll("[data-edit-prod]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const p = products.find((item) => item.id === btn.dataset.editProd);
+        if (p) openProductModal(p);
+      });
+    });
+    root.querySelectorAll("[data-del-prod]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const p = products.find((item) => item.id === btn.dataset.delProd);
+        if (!p) return;
+        const res = await confirmAction({
+          title: `Delete "${p.name}"?`,
+          message: "This permanently removes the product from the public website catalogue.",
+          confirmLabel: "Delete Product",
+          danger: true
+        });
+        if (!res.confirmed) return;
+        const { error: dErr } = await client.from("products").delete().eq("id", p.id);
+        if (dErr) { toast(dErr.message, "error"); return; }
+        await logAudit("product", p.id, "delete_product", { name: p.name });
+        toast("Product deleted.", "success");
+        renderCatalogueView(ctx);
+      });
+    });
+  } catch (err) {
+    root.innerHTML = `<p class="form-status error">${escapeHtml(err.message)}</p>`;
+  }
+}
+
+// 3. Categories CRUD
+export async function renderCategoriesView(ctx) {
+  const { root } = ctx;
+  root.innerHTML = `<div class="loading-panel">Loading Categories…</div>`;
+  const client = getSupabaseClient();
+
+  try {
+    const { data: categories = [], error } = await client.from("categories").select("*").order("display_order").order("name");
+    if (error) throw error;
+
+    const openCatModal = (cat = null) => {
+      const isEdit = !!cat;
+      openModal({
+        eyebrow: "PRODUCT CATEGORIES",
+        title: isEdit ? `Edit ${cat.name}` : "Add Category",
+        html: `
+          <form id="cat-form" class="stack-form">
+            <div class="field"><label>Category Name *</label><input name="name" type="text" required maxlength="50" value="${escapeHtml(cat?.name || "")}"></div>
+            <div class="field"><label>Display Order</label><input name="display_order" type="number" value="${escapeHtml(cat?.display_order ?? categories.length + 1)}"></div>
+            <div class="modal-actions"><button type="submit" class="btn btn-primary">${isEdit ? "Update Category" : "Save Category"}</button></div>
+          </form>
+        `,
+        onMount(body, close) {
+          body.querySelector("#cat-form").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.currentTarget);
+            const name = String(fd.get("name") || "").trim();
+            const payload = {
+              name,
+              slug: slugify(name),
+              display_order: Number(fd.get("display_order") || 0)
+            };
+            const res = isEdit
+              ? await client.from("categories").update(payload).eq("id", cat.id)
+              : await client.from("categories").insert(payload);
+            if (res.error) { toast(res.error.message, "error"); return; }
+            toast("Category saved.", "success");
+            close();
+            renderCategoriesView(ctx);
+          });
+        }
+      });
+    };
+
+    root.innerHTML = `
+      <div class="page-header">
+        <div><h1>Product Categories</h1><p class="page-subtitle">Filter categories displayed on the public product catalogue.</p></div>
+        <div class="page-actions"><button type="button" class="btn btn-accent" id="add-cat-btn"><i data-lucide="plus"></i><span>Add Category</span></button></div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Name</th><th>Slug</th><th class="num">Order</th><th class="actions">Actions</th></tr></thead>
+          <tbody>
+            ${categories.map((c) => `
+              <tr>
+                <td><strong>${escapeHtml(c.name)}</strong></td>
+                <td class="muted">${escapeHtml(c.slug)}</td>
+                <td class="num">${c.display_order}</td>
+                <td class="actions">
+                  <button type="button" class="btn btn-ghost btn-sm" data-edit-cat="${escapeHtml(c.id)}">Edit</button>
+                  <button type="button" class="btn btn-ghost btn-sm text-danger" data-del-cat="${escapeHtml(c.id)}">Delete</button>
+                </td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    refreshIcons(root);
+    root.querySelector("#add-cat-btn").addEventListener("click", () => openCatModal(null));
+    root.querySelectorAll("[data-edit-cat]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const c = categories.find((item) => item.id === b.dataset.editCat);
+        if (c) openCatModal(c);
+      });
+    });
+    root.querySelectorAll("[data-del-cat]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        const c = categories.find((item) => item.id === b.dataset.delCat);
+        if (!c) return;
+        const res = await confirmAction({
+          title: `Delete "${c.name}"?`,
+          message: "Products in this category will become uncategorised.",
+          confirmLabel: "Delete Category",
+          danger: true
+        });
+        if (!res.confirmed) return;
+        const { error: dErr } = await client.from("categories").delete().eq("id", c.id);
+        if (dErr) { toast(dErr.message, "error"); return; }
+        toast("Category deleted.", "success");
+        renderCategoriesView(ctx);
+      });
+    });
+  } catch (err) {
+    root.innerHTML = `<p class="form-status error">${escapeHtml(err.message)}</p>`;
+  }
+}
+
+// 4. Gallery & Services CMS
+export async function renderGalleryView(ctx) {
+  const { root } = ctx;
+  root.innerHTML = `<div class="loading-panel">Loading Gallery &amp; Services…</div>`;
+  const client = getSupabaseClient();
+
+  try {
+    const [{ data: gallery = [], error }, { data: svcSetting }] = await Promise.all([
+      client.from("website_gallery").select("*").order("display_order"),
+      client.from("website_settings").select("value").eq("key", "services_list").maybeSingle()
+    ]);
+    if (error) throw error;
+    const services = Array.isArray(svcSetting?.value) ? svcSetting.value : [];
+
+    root.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1>Gallery &amp; Services</h1>
+          <p class="page-subtitle">Upload actual shop photographs only (never stock or generated images) and manage highlighted services.</p>
+        </div>
+        <div class="page-actions">
+          <button type="button" class="btn btn-accent" id="add-gal-btn"><i data-lucide="plus"></i><span>Add Gallery Photo</span></button>
+        </div>
+      </div>
+
+      <section class="panel">
+        <div class="panel-header"><h3 class="panel-title">Shop Work Gallery (${gallery.length})</h3></div>
+        ${gallery.length ? `
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Photo</th><th>Title &amp; Caption</th><th class="num">Order</th><th>Status</th><th class="actions">Actions</th></tr></thead>
+              <tbody>
+                ${gallery.map((g) => `
+                  <tr>
+                    <td><img class="photo-thumb" src="${safeUrl(g.image_url)}" alt=""></td>
+                    <td><strong>${escapeHtml(g.title)}</strong><div class="muted" style="font-size:11px">${escapeHtml(g.caption)}</div></td>
+                    <td class="num">${g.display_order}</td>
+                    <td><span class="status-label ${g.is_active ? "success" : "warn"}">${g.is_active ? "Visible" : "Hidden"}</span></td>
+                    <td class="actions"><button type="button" class="btn btn-ghost btn-sm text-danger" data-del-gal="${escapeHtml(g.id)}">Remove</button></td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        ` : renderEmptyState({ icon: "images", title: "No gallery photographs uploaded", description: "Upload real completed LED boards, laser cutting, acrylic, and number plate photos from your shop." })}
+      </section>
+
+      <section class="panel">
+        <div class="panel-header"><h3 class="panel-title">Configured Services (${services.length})</h3></div>
+        <ul class="list-clean">
+          ${services.map((s) => `
+            <li>
+              <div><strong>${escapeHtml(s.name)}</strong><div class="muted" style="font-size:12px">${escapeHtml(s.summary)}</div></div>
+              <span class="muted">${escapeHtml(s.slug)}</span>
+            </li>
+          `).join("")}
+        </ul>
+      </section>
+    `;
+
+    refreshIcons(root);
+    root.querySelector("#add-gal-btn").addEventListener("click", () => {
+      openModal({
+        eyebrow: "GALLERY",
+        title: "Upload Real Shop Photograph",
+        html: `
+          <form id="gal-form" class="stack-form">
+            <div class="field"><label>Title *</label><input name="title" type="text" required></div>
+            <div class="field"><label>Caption</label><input name="caption" type="text"></div>
+            <div class="field"><label>Photograph (JPG, PNG, WebP · max 5 MB) *</label><input name="image" type="file" accept="image/jpeg,image/png,image/webp" required></div>
+            <div class="field"><label>Alt Text</label><input name="alt_text" type="text" required></div>
+            <div class="modal-actions"><button type="submit" class="btn btn-primary" id="gal-save">Upload Photo</button></div>
+          </form>
+        `,
+        onMount(body, close) {
+          body.querySelector("#gal-form").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const btn = body.querySelector("#gal-save");
+            const fd = new FormData(e.currentTarget);
+            btn.disabled = true;
+            try {
+              const url = await uploadPublicProductImage(fd.get("image"));
+              const { error: insErr } = await client.from("website_gallery").insert({
+                title: String(fd.get("title") || "").trim(),
+                caption: String(fd.get("caption") || "").trim(),
+                image_url: url,
+                alt_text: String(fd.get("alt_text") || "").trim(),
+                display_order: gallery.length + 1
+              });
+              if (insErr) throw insErr;
+              toast("Gallery photograph uploaded.", "success");
+              close();
+              renderGalleryView(ctx);
+            } catch (err) {
+              toast(err.message, "error");
+            } finally {
+              btn.disabled = false;
+            }
+          });
+        }
+      });
+    });
+
+    root.querySelectorAll("[data-del-gal]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const res = await confirmAction({ title: "Remove gallery item?", message: "This removes the photo from the gallery table.", confirmLabel: "Remove", danger: true });
+        if (!res.confirmed) return;
+        const { error: dErr } = await client.from("website_gallery").delete().eq("id", btn.dataset.delGal);
+        if (dErr) { toast(dErr.message, "error"); return; }
+        renderGalleryView(ctx);
+      });
+    });
+  } catch (err) {
+    root.innerHTML = isSchemaMissingError(err) ? renderMigrationNotice() : `<p class="form-status error">${escapeHtml(err.message)}</p>`;
+  }
+}
+
+// 5. Google Reviews & SEO
+export async function renderReviewsSeoView(ctx) {
+  const { root } = ctx;
+  root.innerHTML = `<div class="loading-panel">Checking Google Reviews &amp; SEO…</div>`;
+  const client = getSupabaseClient();
+
+  try {
+    const [{ data: seoSetting }, reviewsRes] = await Promise.all([
+      client.from("website_settings").select("value").eq("key", "seo_settings").maybeSingle(),
+      client.functions.invoke("google-reviews").catch((err) => ({ data: null, error: err }))
+    ]);
+
+    const seo = seoSetting?.value || {};
+    const revData = reviewsRes?.data;
+    const revConnected = Array.isArray(revData?.reviews) && revData.reviews.length > 0;
+
+    root.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1>Google Reviews &amp; SEO</h1>
+          <p class="page-subtitle">Verify genuine Google Places API connection and manage public SEO metadata.</p>
+        </div>
+      </div>
+
+      <div class="split-2">
+        <section class="panel">
+          <div class="panel-header">
+            <h3 class="panel-title">Google Reviews Edge Function</h3>
+            <span class="status-label ${revConnected ? "success" : "warn"}">${revConnected ? "Connected" : "Connection Pending"}</span>
+          </div>
+          <p style="font-size:13px">${escapeHtml(revData?.message || (revConnected ? `Showing ${revData.reviews.length} live Google reviews (Rating: ${revData.rating ?? "—"}).` : "Set GOOGLE_MAPS_API_KEY and GOOGLE_PLACE_ID in Supabase Edge Function secrets to display live Google reviews."))}</p>
+          <a href="https://share.google/499Ie1ZfndIezamiZ" target="_blank" rel="noopener" class="btn btn-outline btn-sm">Open Google Business Profile</a>
+        </section>
+
+        <section class="panel">
+          <div class="panel-header"><h3 class="panel-title">SEO Configuration</h3></div>
+          <form id="seo-form" class="stack-form">
+            <div class="field"><label>Meta Title</label><input name="meta_title" type="text" value="${escapeHtml(seo.meta_title || "Sunil Stickering & Digitals | Narasaraopet")}"></div>
+            <div class="field"><label>Meta Description</label><textarea name="meta_description" rows="2">${escapeHtml(seo.meta_description || "")}</textarea></div>
+            <div class="field"><label>Canonical URL</label><input name="canonical_url" type="text" value="${escapeHtml(seo.canonical_url || "https://sunildigitals.vercel.app/")}"></div>
+            <div><button type="submit" class="btn btn-primary btn-sm">Save SEO Settings</button></div>
+          </form>
+        </section>
+      </div>
+    `;
+
+    refreshIcons(root);
+    root.querySelector("#seo-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.currentTarget);
+      const { error } = await client.from("website_settings").upsert({
+        key: "seo_settings",
+        is_public: true,
+        value: {
+          ...seo,
+          meta_title: String(fd.get("meta_title") || "").trim(),
+          meta_description: String(fd.get("meta_description") || "").trim(),
+          canonical_url: String(fd.get("canonical_url") || "").trim()
+        }
+      });
+      if (error) { toast(error.message, "error"); return; }
+      toast("SEO settings updated.", "success");
+    });
+  } catch (err) {
+    root.innerHTML = isSchemaMissingError(err) ? renderMigrationNotice() : `<p class="form-status error">${escapeHtml(err.message)}</p>`;
+  }
+}
+
+// 6. Website Settings & Language Scaffold
+export async function renderSettingsView(ctx) {
+  const { root } = ctx;
+  root.innerHTML = `<div class="loading-panel">Loading Settings…</div>`;
+  const client = getSupabaseClient();
+
+  try {
+    const { data: row, error } = await client.from("website_settings").select("value").eq("key", "business_profile").maybeSingle();
+    if (error) throw error;
+    const profile = row?.value || {};
+
+    root.innerHTML = `
+      <div class="page-header">
+        <div><h1>Website &amp; Shop Settings</h1><p class="page-subtitle">Business contact profile and language preferences (English active, Telugu architecture ready).</p></div>
+      </div>
+
+      <section class="panel">
+        <form id="settings-form" class="stack-form">
+          <div class="form-grid">
+            <div class="field"><label>Business Name</label><input name="name" type="text" value="${escapeHtml(profile.name || "Sunil Stickering & Digitals")}"></div>
+            <div class="field"><label>Email</label><input name="email" type="email" value="${escapeHtml(profile.email || "sunilstickering@gmail.com")}"></div>
+            <div class="field"><label>WhatsApp Number (with country code)</label><input name="whatsapp" type="text" value="${escapeHtml(profile.whatsapp || "919949894891")}"></div>
+            <div class="field"><label>Working Hours</label><input name="hours" type="text" value="${escapeHtml(profile.hours || "Monday - Saturday, 9:00 AM - 8:00 PM")}"></div>
+            <div class="field span-2"><label>Shop Address</label><input name="address" type="text" value="${escapeHtml(profile.address || "")}"></div>
+            <div class="field">
+              <label>Admin Interface Language</label>
+              <select name="admin_locale">
+                <option value="en" ${getLocale() === "en" ? "selected" : ""}>English (Default)</option>
+                <option value="te" ${getLocale() === "te" ? "selected" : ""}>Telugu (Scaffold Ready)</option>
+              </select>
+            </div>
+          </div>
+          <div><button type="submit" class="btn btn-primary">Save Settings</button></div>
+        </form>
+      </section>
+    `;
+
+    root.querySelector("#settings-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.currentTarget);
+      localStorage.setItem(LOCALE_STORAGE_KEY, String(fd.get("admin_locale") || "en"));
+      const { error: upErr } = await client.from("website_settings").upsert({
+        key: "business_profile",
+        is_public: true,
+        value: {
+          ...profile,
+          name: String(fd.get("name") || "").trim(),
+          email: String(fd.get("email") || "").trim(),
+          whatsapp: String(fd.get("whatsapp") || "").trim(),
+          hours: String(fd.get("hours") || "").trim(),
+          address: String(fd.get("address") || "").trim()
+        }
+      });
+      if (upErr) { toast(upErr.message, "error"); return; }
+      toast("Settings saved.", "success");
+    });
+  } catch (err) {
+    root.innerHTML = isSchemaMissingError(err) ? renderMigrationNotice() : `<p class="form-status error">${escapeHtml(err.message)}</p>`;
+  }
+}
+
+// 7. Staff & Access
+export async function renderStaffView(ctx) {
+  const { root } = ctx;
+  root.innerHTML = `<div class="loading-panel">Loading Staff &amp; Access…</div>`;
+  const client = getSupabaseClient();
+  const me = getCurrentAdminProfile();
+
+  try {
+    const { data: admins = [], error } = await client.from("admin_users").select("*").order("created_at");
+    if (error) throw error;
+
+    root.innerHTML = `
+      <div class="page-header">
+        <div><h1>Staff &amp; Access Control</h1><p class="page-subtitle">Allow-listed administrators verified by Supabase Auth &amp; Row Level Security.</p></div>
+      </div>
+
+      <div class="notice-bar">
+        <span>Signed in as <strong>${escapeHtml(me?.email || "")}</strong> (${escapeHtml(me?.role || "owner")}). New staff accounts must first be created in Supabase Authentication → Users, then allow-listed in <code>public.admin_users</code>.</span>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>User UUID</th><th>Display Name</th><th>Role</th><th>Status</th><th>Added</th></tr></thead>
+          <tbody>
+            ${admins.map((a) => `
+              <tr>
+                <td class="tabular" style="font-size:12px">${escapeHtml(a.user_id)}</td>
+                <td>${escapeHtml(a.display_name || "Admin")}</td>
+                <td>${escapeHtml(a.role || "owner")}</td>
+                <td><span class="status-label ${a.is_active !== false ? "success" : "danger"}">${a.is_active !== false ? "Active" : "Disabled"}</span></td>
+                <td class="tabular">${formatDateIN(a.created_at)}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+  } catch (err) {
+    root.innerHTML = `<p class="form-status error">${escapeHtml(err.message)}</p>`;
+  }
+}
+
+// 8. Audit Log
+export async function renderAuditView(ctx) {
+  const { root } = ctx;
+  root.innerHTML = `<div class="loading-panel">Loading Audit Log…</div>`;
+  const client = getSupabaseClient();
+
+  try {
+    const { data: logs = [], error } = await client.from("audit_logs").select("*").order("created_at", { ascending: false }).limit(120);
+    if (error) throw error;
+
+    root.innerHTML = `
+      <div class="page-header">
+        <div><h1>Audit Log</h1><p class="page-subtitle">Immutable history of work updates, payments, reversals, inventory movements, and catalogue changes.</p></div>
+      </div>
+      ${logs.length ? `
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>Timestamp (IST)</th><th>Entity</th><th>Action</th><th>Details</th></tr></thead>
+            <tbody>
+              ${logs.map((l) => `
+                <tr>
+                  <td class="tabular">${formatDateTimeIN(l.created_at)}</td>
+                  <td>${escapeHtml(l.entity_type)}</td>
+                  <td><strong>${escapeHtml(l.action)}</strong></td>
+                  <td class="muted" style="font-size:12px">${escapeHtml(JSON.stringify(l.details || {}))}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      ` : renderEmptyState({ icon: "history", title: "No audit events recorded yet", description: "Actions performed in the business management system are logged here automatically." })}
+    `;
+  } catch (err) {
+    root.innerHTML = isSchemaMissingError(err) ? renderMigrationNotice() : `<p class="form-status error">${escapeHtml(err.message)}</p>`;
+  }
+}

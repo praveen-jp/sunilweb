@@ -101,3 +101,15 @@ A sitemap and good technical SEO make crawling easier; they do not guarantee ind
 - Supabase products/admin are not active until the project URL, anon key, SQL schema and first approved admin are configured.
 - The current public canonical URL is the Vercel deployment. Replace it after a custom domain is added.
 - Phone numbers, email, shop address and working hours are carried over from the supplied existing website. Confirm they are still correct before production.
+
+## 7. Business Management System Upgrade (Admin Panel)
+
+The admin panel (`/admin.html`) has been upgraded into a unified **Shop Management** and **Web Management** workspace while keeping the public customer website unchanged.
+
+1. Open **Supabase → SQL Editor → New query**.
+2. Copy the entire contents of `supabase/migrations/002_business_management_system.sql`, paste into the SQL Editor and click **Run**.
+   - This migration is strictly additive: existing `categories`, `products`, `admin_users`, and `product-images` data remain untouched.
+   - It creates tables for `customers`, `enquiries`, `work_entries`, `work_attachments`, `payments`, `expenses`, `daily_closings`, `inventory_items`, `inventory_movements`, `suppliers`, `purchases`, `purchase_items`, `reminders`, `website_gallery`, `website_settings`, and `audit_logs`.
+   - It adds transactional RPC functions (`rpc_record_payment`, `rpc_reverse_payment`, `rpc_record_expense`, `rpc_reverse_expense`, `rpc_log_material_movement`, `rpc_receive_purchase`, `rpc_convert_enquiry_to_work`) and the private `shop-files` Storage bucket.
+3. Existing rows in `public.admin_users` default to the `owner` role with `is_active = true`. To invite staff, create their account in **Authentication → Users**, then insert their UUID into `public.admin_users` with `role = 'staff'`.
+
