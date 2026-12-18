@@ -1,16 +1,16 @@
 import { getSupabaseClient, isOwner, verifyAdminAccess } from "./supabase.js";
-import { renderWorkerDesk } from "./worker.js";
+import { renderStaffDesk } from "./staff.js";
 import { initOverlayControls, refreshIcons, toast } from "./ui.js";
 
-function showWorkerAuth(access) {
+function showStaffAuth(access) {
   const loginScreen = document.getElementById("login-screen");
-  const workerRoot = document.getElementById("worker-root");
+  const staffRoot = document.getElementById("staff-root");
   const statusEl = document.getElementById("login-status");
 
   if (!access.ok) {
     loginScreen.hidden = false;
-    workerRoot.hidden = true;
-    workerRoot.innerHTML = "";
+    staffRoot.hidden = true;
+    staffRoot.innerHTML = "";
     if (access.reason === "missing_config") {
       statusEl.textContent = "Add your Supabase Project URL and anon key in supabase-config.js first.";
       statusEl.classList.add("error");
@@ -23,16 +23,16 @@ function showWorkerAuth(access) {
   }
 
   loginScreen.hidden = true;
-  workerRoot.hidden = false;
-  renderWorkerDesk({
-    root: workerRoot,
+  staffRoot.hidden = false;
+  renderStaffDesk({
+    root: staffRoot,
     showBackToAdmin: isOwner(),
     onBackToAdmin: () => {
       window.location.href = "/admin.html";
     },
     onSignOut: async () => {
       await getSupabaseClient().auth.signOut();
-      showWorkerAuth({ ok: false, reason: "no_session" });
+      showStaffAuth({ ok: false, reason: "no_session" });
     },
     userLabel: access.admin.display_name || "Staff"
   });
@@ -44,7 +44,7 @@ async function init() {
 
   const client = getSupabaseClient();
   if (!client) {
-    showWorkerAuth({ ok: false, reason: "missing_config" });
+    showStaffAuth({ ok: false, reason: "missing_config" });
     return;
   }
 
@@ -72,13 +72,13 @@ async function init() {
       await client.auth.signOut();
     }
     btn.disabled = false;
-    showWorkerAuth(access);
+    showStaffAuth(access);
   });
 
   const access = await verifyAdminAccess();
-  showWorkerAuth(access);
+  showStaffAuth(access);
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-  init().catch((err) => toast(err?.message || "Failed to load Worker Desk.", "error"));
+  init().catch((err) => toast(err?.message || "Failed to load Staff Desk.", "error"));
 });

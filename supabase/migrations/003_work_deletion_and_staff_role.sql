@@ -1,11 +1,11 @@
 -- Sunil Stickering & Digitals — Migration 003
--- Strict owner vs. worker (staff) RBAC, owner-only work deletion & cancellation.
+-- Strict owner vs. staff RBAC, owner-only work deletion & cancellation.
 -- Additive and non-destructive. Run in Supabase SQL Editor after 002_business_management_system.sql.
 --
 -- Role Matrix:
 --   owner (Admin): Full access including permanent work deletion, cancellation, refunds, reversals,
 --                  inventory, purchases, enquiries, daily closing, reminders, website CMS, and staff access.
---   staff (Worker): Add & edit active walk-in/shop work entries, add/find customers, and record
+--   staff: Add & edit active walk-in/shop work entries, add/find customers, and record
 --                   daily money flow (collections & expenses) only. Cannot delete or cancel work,
 --                   cannot issue refunds or reversals, and cannot edit website/admin/stock settings.
 
@@ -13,7 +13,7 @@
 --    public.is_sunil_admin() -> active 'owner' OR active 'staff'
 --    public.is_sunil_owner() -> active 'owner' ONLY
 
--- 2. Trigger: prevent non-owner (staff/worker) from cancelling or un-cancelling work entries via API
+-- 2. Trigger: prevent non-owner (staff) from cancelling or un-cancelling work entries via API
 create or replace function public.enforce_work_entry_role_rules()
 returns trigger
 language plpgsql
@@ -44,7 +44,7 @@ create trigger work_entries_enforce_role_rules
 before update on public.work_entries
 for each row execute function public.enforce_work_entry_role_rules();
 
--- Also prevent workers from inserting an already-cancelled work entry
+-- Also prevent staff from inserting an already-cancelled work entry
 create or replace function public.enforce_work_entry_insert_role_rules()
 returns trigger
 language plpgsql
@@ -162,7 +162,7 @@ on public.inventory_items for all to authenticated
 using (public.is_sunil_owner())
 with check (public.is_sunil_owner());
 
--- 7. RLS: owner-only operational & website CMS tables (workers cannot edit or delete)
+-- 7. RLS: owner-only operational & website CMS tables (staff cannot edit or delete)
 drop policy if exists "Admins manage enquiries" on public.enquiries;
 drop policy if exists "Owners manage enquiries" on public.enquiries;
 create policy "Owners manage enquiries"
@@ -232,7 +232,7 @@ on public.products for all to authenticated
 using (public.is_sunil_owner())
 with check (public.is_sunil_owner());
 
--- 8. Storage RLS: workers can upload/read private shop-files (expense bills); only owner can update/delete
+-- 8. Storage RLS: staff can upload/read private shop-files (expense bills); only owner can update/delete
 drop policy if exists "Admins update shop files" on storage.objects;
 drop policy if exists "Owners update shop files" on storage.objects;
 create policy "Owners update shop files"

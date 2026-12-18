@@ -880,14 +880,14 @@ table.data-table {
   .panel, .table-wrap, .kpi-card { border-color: #bbb; break-inside: avoid; }
 }
 
-/* Worker Desk (simple mobile-friendly interface for shop staff) */
-.worker-shell {
+/* Staff Desk (simple mobile-friendly interface for shop staff) */
+.staff-shell {
   min-height: 100vh;
   background: var(--paper);
   display: flex;
   flex-direction: column;
 }
-.worker-header {
+.staff-header {
   height: 64px;
   padding: 0 20px;
   background: var(--surface);
@@ -900,7 +900,7 @@ table.data-table {
   top: 0;
   z-index: 30;
 }
-.worker-nav {
+.staff-nav {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   background: var(--navy);
@@ -908,7 +908,7 @@ table.data-table {
   top: 64px;
   z-index: 25;
 }
-.worker-nav-btn {
+.staff-nav-btn {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -921,31 +921,31 @@ table.data-table {
   font: 600 13px/1 var(--sans);
   cursor: pointer;
 }
-.worker-nav-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
-.worker-nav-btn.active {
+.staff-nav-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
+.staff-nav-btn.active {
   color: #fff;
   background: var(--navy-deep);
   border-bottom-color: var(--orange);
 }
-.worker-main {
+.staff-main {
   width: 100%;
   max-width: 1040px;
   margin: 0 auto;
   padding: 20px 18px 80px;
 }
-.worker-mini-kpis {
+.staff-mini-kpis {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 14px;
 }
-.worker-filter-tabs { margin-bottom: 14px; }
-.worker-card-grid {
+.staff-filter-tabs { margin-bottom: 14px; }
+.staff-card-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
-.worker-job-card {
+.staff-job-card {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -953,18 +953,18 @@ table.data-table {
   display: grid;
   gap: 10px;
 }
-.worker-job-top {
+.staff-job-top {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 10px;
 }
-.worker-job-title {
+.staff-job-title {
   font: 700 15px/1.25 var(--display);
   color: var(--navy);
   margin: 4px 0 3px;
 }
-.worker-money-strip {
+.staff-money-strip {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 8px;
@@ -973,33 +973,33 @@ table.data-table {
   border: 1px solid var(--line);
   border-radius: var(--radius);
 }
-.worker-money-strip span {
+.staff-money-strip span {
   display: block;
   font-size: 11px;
   color: var(--muted);
 }
-.worker-money-strip strong {
+.staff-money-strip strong {
   font-size: 14px;
   color: var(--navy);
 }
-.worker-job-actions {
+.staff-job-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
 }
-.worker-status-sel {
+.staff-status-sel {
   flex: 1 1 140px;
   min-height: 36px;
   font-size: 12px;
 }
-.worker-form-panel {
+.staff-form-panel {
   max-width: 720px;
   margin: 0 auto;
 }
 @media (max-width: 760px) {
-  .worker-card-grid { grid-template-columns: 1fr; }
-  .worker-nav-btn { flex-direction: column; gap: 3px; font-size: 11px; min-height: 54px; }
-  .worker-mini-kpis { grid-template-columns: 1fr; }
+  .staff-card-grid { grid-template-columns: 1fr; }
+  .staff-nav-btn { flex-direction: column; gap: 3px; font-size: 11px; min-height: 54px; }
+  .staff-mini-kpis { grid-template-columns: 1fr; }
 }
 

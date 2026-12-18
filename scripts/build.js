@@ -9,7 +9,7 @@ const outDir = path.join(rootDir, "public");
 const PUBLIC_FILES = new Set([
   "index.html",
   "admin.html",
-  "worker.html",
+  "staff.html",
   "admin.css",
   "styles.css",
   "script.js",

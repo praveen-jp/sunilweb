@@ -721,16 +721,16 @@ export async function renderStaffView(ctx) {
       <div class="page-header">
         <div>
           <h1>Staff &amp; Access Control</h1>
-          <p class="page-subtitle">Owners have full Admin control (including delete, cancel &amp; reversals). Workers only add/edit walk-in work and record daily money flow.</p>
+          <p class="page-subtitle">Owners have full Admin control (including delete, cancel &amp; reversals). Staff only add/edit walk-in work and record daily money flow.</p>
         </div>
         <div class="page-actions">
-          <a href="/worker.html" target="_blank" rel="noopener" class="btn btn-outline btn-sm"><i data-lucide="smartphone"></i><span>Open Worker Desk</span></a>
+          <a href="/staff.html" target="_blank" rel="noopener" class="btn btn-outline btn-sm"><i data-lucide="smartphone"></i><span>Open Staff Desk</span></a>
           ${canManage ? `<button type="button" class="btn btn-accent btn-sm" id="add-staff-btn"><i data-lucide="user-plus"></i><span>Add Staff UUID</span></button>` : ""}
         </div>
       </div>
 
       <div class="notice-bar">
-        <span>Signed in as <strong>${escapeHtml(me?.email || "")}</strong> (${escapeHtml(me?.role || "unknown")}). <strong>Worker rule:</strong> Staff cannot delete or cancel work, issue refunds, reverse entries, or change website/stock settings.</span>
+        <span>Signed in as <strong>${escapeHtml(me?.email || "")}</strong> (${escapeHtml(me?.role || "unknown")}). <strong>Staff rule:</strong> Staff cannot delete or cancel work, issue refunds, reverse entries, or change website/stock settings.</span>
       </div>
 
       <div class="table-wrap">
@@ -741,7 +741,7 @@ export async function renderStaffView(ctx) {
               <tr>
                 <td class="tabular" style="font-size:12px">${escapeHtml(a.user_id)}</td>
                 <td><strong>${escapeHtml(a.display_name || "Admin")}</strong></td>
-                <td>${escapeHtml(a.role || "staff")}${a.role !== "owner" ? ` <span class="muted" style="font-size:11px">(Worker Desk)</span>` : ""}</td>
+                <td>${escapeHtml(a.role || "staff")}${a.role !== "owner" ? ` <span class="muted" style="font-size:11px">(Staff Desk)</span>` : ""}</td>
                 <td><span class="status-label ${a.is_active !== false ? "success" : "danger"}">${a.is_active !== false ? "Active" : "Disabled"}</span></td>
                 <td class="tabular">${formatDateIN(a.created_at)}</td>
                 ${canManage ? `
@@ -761,7 +761,7 @@ export async function renderStaffView(ctx) {
       const isEdit = !!member;
       openModal({
         eyebrow: "STAFF & ACCESS",
-        title: isEdit ? `Edit ${member.display_name || "Member"}` : "Allow-List Staff / Worker",
+        title: isEdit ? `Edit ${member.display_name || "Member"}` : "Allow-List Staff",
         html: `
           <form id="staff-form" class="stack-form">
             <div class="field"><label>Supabase Auth User UUID *</label><input name="user_id" type="text" required ${isEdit ? "readonly" : ""} value="${escapeHtml(member?.user_id || "")}" placeholder="e.g. 123e4567-e89b-12d3-a456-426614174000"></div>
@@ -769,7 +769,7 @@ export async function renderStaffView(ctx) {
             <div class="field">
               <label>Access Role</label>
               <select name="role">
-                <option value="staff" ${member?.role === "staff" || !isEdit ? "selected" : ""}>Staff / Worker (Add/edit work &amp; money flow only — no delete)</option>
+                <option value="staff" ${member?.role === "staff" || !isEdit ? "selected" : ""}>Staff (Add/edit work &amp; money flow only — no delete)</option>
                 <option value="owner" ${member?.role === "owner" ? "selected" : ""}>Owner (Full Admin + Delete + Cancel + Reversals)</option>
               </select>
             </div>

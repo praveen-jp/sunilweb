@@ -35,7 +35,7 @@ function quickNextAction(status) {
   return null;
 }
 
-export async function renderWorkerDesk({
+export async function renderStaffDesk({
   root,
   showBackToAdmin = false,
   onBackToAdmin = null,
@@ -88,18 +88,18 @@ export async function renderWorkerDesk({
         }
         const { error } = await client.from("work_entries").update(payload).eq("id", workObj.id);
         if (error) throw error;
-        await logAudit("work", workObj.id, "worker_status_update", {
+        await logAudit("work", workObj.id, "staff_status_update", {
           work_ref: workObj.work_ref,
           status: nextStatus
         });
       };
 
       const renderTabContent = () => {
-        const host = root.querySelector("#worker-tab-host");
+        const host = root.querySelector("#staff-tab-host");
 
         if (activeTab === "work") {
           host.innerHTML = `
-            <div class="worker-mini-kpis">
+            <div class="staff-mini-kpis">
               <div class="kpi-card teal"><span class="kpi-label">Collected (${formatDateIN(moneyDate)})</span><strong class="kpi-value">${formatINR(totalCollected)}</strong><span class="kpi-sub">Cash ${formatINR(byMethodIn.cash)} · UPI ${formatINR(byMethodIn.upi)}</span></div>
               <div class="kpi-card ${totalPending > 0 ? "warn" : ""}"><span class="kpi-label">Pending Dues</span><strong class="kpi-value">${formatINR(totalPending)}</strong><span class="kpi-sub">${pendingWorks.length} job${pendingWorks.length === 1 ? "" : "s"} with balance</span></div>
             </div>
@@ -113,7 +113,7 @@ export async function renderWorkerDesk({
               </button>
             </div>
 
-            <div class="tabs worker-filter-tabs" id="wk-filter-tabs">
+            <div class="tabs staff-filter-tabs" id="wk-filter-tabs">
               ${[
                 ["active", "Active"],
                 ["pending", "Pending"],
@@ -143,21 +143,21 @@ export async function renderWorkerDesk({
             });
 
             listHost.innerHTML = filtered.length ? `
-              <div class="worker-card-grid">
+              <div class="staff-card-grid">
                 ${filtered.map((w) => {
                   const overdue = w.expected_completion_date && w.expected_completion_date < today && !["delivered", "completed", "ready_for_delivery"].includes(w.status);
                   const nextAct = quickNextAction(w.status);
                   const phoneClean = String(w.customer_phone || "").replace(/\D/g, "");
                   return `
-                    <article class="worker-job-card">
-                      <div class="worker-job-top">
+                    <article class="staff-job-card">
+                      <div class="staff-job-top">
                         <div>
                           <div class="meta-inline">
                             <strong class="tabular">${escapeHtml(w.work_ref)}</strong>
                             <span>·</span>
                             <span>${escapeHtml(w.work_category)}</span>
                           </div>
-                          <h3 class="worker-job-title">${escapeHtml(w.title)}</h3>
+                          <h3 class="staff-job-title">${escapeHtml(w.title)}</h3>
                           <div class="meta-inline">
                             <strong>${escapeHtml(w.customer_name)}</strong>
                             ${phoneClean ? `<span>·</span><a href="tel:${escapeHtml(phoneClean)}" class="text-teal tabular">${escapeHtml(w.customer_phone)}</a>` : ""}
@@ -169,14 +169,14 @@ export async function renderWorkerDesk({
                       ${w.expected_completion_date ? `<div class="muted tabular" style="font-size:12px">Due: ${formatDateIN(w.expected_completion_date)}</div>` : ""}
                       ${w.specifications ? `<div class="muted" style="font-size:12px">${escapeHtml(w.specifications)}</div>` : ""}
 
-                      <div class="worker-money-strip">
+                      <div class="staff-money-strip">
                         <div><span>Total</span><strong class="tabular">${formatINR(w.agreed_amount)}</strong></div>
                         <div><span>Paid</span><strong class="tabular text-success">${formatINR(w.total_collected)}</strong></div>
                         <div><span>Pending</span><strong class="tabular ${Number(w.balance_due) > 0 ? "text-danger" : ""}">${formatINR(w.balance_due)}</strong></div>
                       </div>
 
-                      <div class="worker-job-actions">
-                        <select class="worker-status-sel" data-wk-status="${escapeHtml(w.id)}" aria-label="Change status for ${escapeHtml(w.work_ref)}">
+                      <div class="staff-job-actions">
+                        <select class="staff-status-sel" data-wk-status="${escapeHtml(w.id)}" aria-label="Change status for ${escapeHtml(w.work_ref)}">
                           ${WORK_STATUS_ORDER.filter((st) => st !== "cancelled").map((st) => `<option value="${st}" ${w.status === st ? "selected" : ""}>${escapeHtml(t(`workStatuses.${st}`, st))}</option>`).join("")}
                         </select>
                         ${nextAct ? `<button type="button" class="btn btn-primary btn-sm" data-wk-next="${escapeHtml(w.id)}" data-next-st="${nextAct.next}">${nextAct.label}</button>` : ""}
@@ -270,7 +270,7 @@ export async function renderWorkerDesk({
 
         if (activeTab === "add") {
           host.innerHTML = `
-            <section class="panel worker-form-panel">
+            <section class="panel staff-form-panel">
               <div class="panel-header">
                 <h2 class="panel-title">Add New Shop Work</h2>
                 <span class="muted" style="font-size:12px">Quick walk-in, WhatsApp, or phone entry</span>
@@ -401,7 +401,7 @@ export async function renderWorkerDesk({
                 if (payErr) throw payErr;
               }
 
-              await logAudit("work", created.id, "worker_create_work", {
+              await logAudit("work", created.id, "staff_create_work", {
                 work_ref: created.work_ref,
                 agreed_amount: agreedAmt,
                 advance: adv
@@ -456,7 +456,7 @@ export async function renderWorkerDesk({
               <div class="kpi-card"><span class="kpi-label">Bank &amp; Other</span><strong class="kpi-value">${formatINR(byMethodIn.bank_transfer + byMethodIn.other)}</strong><span class="kpi-sub">Paid out: ${formatINR(byMethodOut.bank_transfer + byMethodOut.other)}</span></div>
             </div>
 
-            <div class="worker-mini-kpis">
+            <div class="staff-mini-kpis">
               <div class="kpi-card danger"><span class="kpi-label">Total Paid Out (Expenses)</span><strong class="kpi-value">${formatINR(totalPaidOut)}</strong><span class="kpi-sub">${dayExpenses.length} expense entr${dayExpenses.length === 1 ? "y" : "ies"}</span></div>
               <div class="kpi-card warn"><span class="kpi-label">Pending Balance (All Jobs)</span><strong class="kpi-value">${formatINR(totalPending)}</strong><span class="kpi-sub">${pendingWorks.length} unpaid job${pendingWorks.length === 1 ? "" : "s"}</span></div>
             </div>
@@ -561,21 +561,21 @@ export async function renderWorkerDesk({
               <span>${pendingWorks.length} job${pendingWorks.length === 1 ? "" : "s"}</span>
             </div>
             ${pendingWorks.length ? `
-              <div class="worker-card-grid">
+              <div class="staff-card-grid">
                 ${pendingWorks.map((w) => {
                   const phoneClean = String(w.customer_phone || "").replace(/\D/g, "");
                   const waUrl = phoneClean ? `https://wa.me/${phoneClean.length === 10 ? "91" + phoneClean : phoneClean}?text=${encodeURIComponent(`Hello ${w.customer_name}, friendly reminder for pending balance of ${formatINR(w.balance_due)} on ${w.work_ref} (${w.title}) at Sunil Stickering & Digitals.`)}` : "";
                   return `
-                    <article class="worker-job-card">
-                      <div class="worker-job-top">
+                    <article class="staff-job-card">
+                      <div class="staff-job-top">
                         <div>
                           <div class="meta-inline"><strong class="tabular">${escapeHtml(w.work_ref)}</strong><span>·</span><span>${escapeHtml(t(`workStatuses.${w.status}`, w.status))}</span></div>
-                          <h3 class="worker-job-title">${escapeHtml(w.customer_name)}</h3>
+                          <h3 class="staff-job-title">${escapeHtml(w.customer_name)}</h3>
                           <div class="muted" style="font-size:12px">${escapeHtml(w.title)}</div>
                         </div>
                         <strong class="tabular text-danger" style="font-size:18px">${formatINR(w.balance_due)}</strong>
                       </div>
-                      <div class="worker-job-actions">
+                      <div class="staff-job-actions">
                         ${phoneClean ? `<a class="btn btn-outline btn-sm" href="tel:${escapeHtml(phoneClean)}"><i data-lucide="phone"></i><span>Call</span></a>` : ""}
                         ${waUrl ? `<a class="btn btn-outline btn-sm" href="${safeUrl(waUrl)}" target="_blank" rel="noopener"><i data-lucide="message-circle"></i><span>WhatsApp</span></a>` : ""}
                         <button type="button" class="btn btn-accent btn-sm" data-pend-pay="${escapeHtml(w.id)}">Collect ₹</button>
@@ -597,17 +597,17 @@ export async function renderWorkerDesk({
       };
 
       const syncNavTabs = () => {
-        root.querySelectorAll("#worker-main-tabs .worker-nav-btn").forEach((b) => {
+        root.querySelectorAll("#staff-main-tabs .staff-nav-btn").forEach((b) => {
           b.classList.toggle("active", b.dataset.wtab === activeTab);
         });
       };
 
       root.innerHTML = `
-        <div class="worker-shell">
-          <header class="worker-header">
+        <div class="staff-shell">
+          <header class="staff-header">
             <div class="brand-lockup">
               <span class="brand-mark"><img src="/sunil-s-header.svg" alt=""></span>
-              <span><strong>SUNIL</strong><small>WORKER DESK · ${escapeHtml(userLabel)}</small></span>
+              <span><strong>SUNIL</strong><small>STAFF DESK · ${escapeHtml(userLabel)}</small></span>
             </div>
             <div class="topbar-actions">
               ${showBackToAdmin ? `<button type="button" class="btn btn-outline btn-sm" id="wk-back-admin"><i data-lucide="layout-dashboard"></i><span>Full Admin</span></button>` : ""}
@@ -615,22 +615,22 @@ export async function renderWorkerDesk({
             </div>
           </header>
 
-          <nav class="worker-nav" id="worker-main-tabs" aria-label="Worker desk navigation">
-            <button type="button" class="worker-nav-btn ${activeTab === "work" ? "active" : ""}" data-wtab="work">
+          <nav class="staff-nav" id="staff-main-tabs" aria-label="Staff desk navigation">
+            <button type="button" class="staff-nav-btn ${activeTab === "work" ? "active" : ""}" data-wtab="work">
               <i data-lucide="clipboard-list"></i><span>Work</span>
             </button>
-            <button type="button" class="worker-nav-btn ${activeTab === "add" ? "active" : ""}" data-wtab="add">
+            <button type="button" class="staff-nav-btn ${activeTab === "add" ? "active" : ""}" data-wtab="add">
               <i data-lucide="plus-circle"></i><span>Add Work</span>
             </button>
-            <button type="button" class="worker-nav-btn ${activeTab === "money" ? "active" : ""}" data-wtab="money">
+            <button type="button" class="staff-nav-btn ${activeTab === "money" ? "active" : ""}" data-wtab="money">
               <i data-lucide="indian-rupee"></i><span>Money</span>
             </button>
-            <button type="button" class="worker-nav-btn ${activeTab === "pending" ? "active" : ""}" data-wtab="pending">
+            <button type="button" class="staff-nav-btn ${activeTab === "pending" ? "active" : ""}" data-wtab="pending">
               <i data-lucide="clock"></i><span>Pending${pendingWorks.length ? ` (${pendingWorks.length})` : ""}</span>
             </button>
           </nav>
 
-          <main class="worker-main" id="worker-tab-host"></main>
+          <main class="staff-main" id="staff-tab-host"></main>
         </div>
       `;
 
@@ -641,7 +641,7 @@ export async function renderWorkerDesk({
       root.querySelector("#wk-signout")?.addEventListener("click", () => {
         if (onSignOut) onSignOut();
       });
-      root.querySelector("#worker-main-tabs").addEventListener("click", (e) => {
+      root.querySelector("#staff-main-tabs").addEventListener("click", (e) => {
         const btn = e.target.closest("[data-wtab]");
         if (!btn) return;
         activeTab = btn.dataset.wtab;
@@ -652,8 +652,8 @@ export async function renderWorkerDesk({
       renderTabContent();
     } catch (err) {
       root.innerHTML = isSchemaMissingError(err)
-        ? `<div class="worker-main">${renderMigrationNotice()}</div>`
-        : `<div class="worker-main"><p class="form-status error">${escapeHtml(err.message)}</p></div>`;
+        ? `<div class="staff-main">${renderMigrationNotice()}</div>`
+        : `<div class="staff-main"><p class="form-status error">${escapeHtml(err.message)}</p></div>`;
     }
   };
 
