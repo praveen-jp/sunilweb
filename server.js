@@ -14,8 +14,12 @@ app.use((req, res, next) => {
     reqPath === "/server.js" ||
     reqPath === "/package.json" ||
     reqPath === "/package-lock.json" ||
+    reqPath === "/bun.lock" ||
+    reqPath === "/vercel.json" ||
     reqPath === "/metadata.json" ||
     reqPath === "/setup.md" ||
+    reqPath.startsWith("/scripts/") ||
+    reqPath.startsWith("/public/") ||
     reqPath.startsWith("/supabase/") ||
     reqPath.startsWith("/.")
   ) {
