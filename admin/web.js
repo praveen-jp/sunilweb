@@ -7,10 +7,10 @@ import {
   getLocale,
   safeUrl,
   slugify,
-  statusTone
+  statusTone,
+  todayIST
 } from "./i18n.js";
 import {
-  deleteShopFiles,
   getCurrentAdminProfile,
   getSupabaseClient,
   isOwner,
@@ -20,6 +20,7 @@ import {
 } from "./supabase.js";
 import {
   confirmAction,
+  initPasswordToggles,
   openModal,
   refreshIcons,
   renderEmptyState,
@@ -704,18 +705,31 @@ export async function renderSettingsView(ctx) {
       </section>
 
       ${isOwner() ? `
-      <section class="panel">
+      <section class="panel security-zone">
         <div class="panel-header">
-          <h3 class="panel-title">Testing Data Cleanup (Owner Only)</h3>
-          <span class="status-label danger">Destructive Action</span>
+          <div>
+            <h3 class="panel-title">Restricted High-Risk Area: Previous Shop Entry Cleanup</h3>
+            <p class="muted" style="font-size:12px;margin:4px 0 0">Strictly locked to the active shop owner. Requires cutoff date, count preview, password re-entry, and typed confirmation.</p>
+          </div>
+          <span class="status-label danger">Locked · High Risk</span>
         </div>
-        <p style="font-size:13px;margin:0 0 12px">
-          Clears all entered operational records (work entries, payments, expenses, customers, enquiries, materials, stock movements, purchases, suppliers, reminders, daily closings, and uploaded private shop files).
-          <strong>Preserved:</strong> admin/staff accounts, public website products, categories, gallery, settings, and audit log history.
-        </p>
-        <button type="button" class="btn btn-danger btn-sm" id="clear-test-data-btn">
-          <i data-lucide="trash-2"></i><span>Clear Entered Test Data</span>
-        </button>
+
+        <div class="security-lock-note">
+          <strong>Always protected (never deleted):</strong> Public website products, categories, gallery photos, website settings, customer enquiries, owner/staff accounts, audit logs, and <strong>all uploaded images/files</strong>.
+          Only previous operational shop entries dated on or before your chosen cutoff date can be removed.
+        </div>
+
+        <div id="high-risk-controls">
+          <button type="button" class="btn btn-outline btn-sm" id="unlock-cleanup-btn">
+            <i data-lucide="lock"></i><span>Unlock High-Risk Cleanup</span>
+          </button>
+          <div id="unlocked-cleanup-area" class="unlocked-actions" hidden>
+            <button type="button" class="btn btn-danger btn-sm" id="clear-test-data-btn">
+              <i data-lucide="shield-alert"></i><span>Open Restricted Cleanup</span>
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" id="relock-cleanup-btn">Re-lock</button>
+          </div>
+        </div>
       </section>
       ` : ""}
     `;
@@ -742,28 +756,270 @@ export async function renderSettingsView(ctx) {
       toast("Settings saved.", "success");
     });
 
-    root.querySelector("#clear-test-data-btn")?.addEventListener("click", async () => {
+    const unlockBtn = root.querySelector("#unlock-cleanup-btn");
+    const unlockedArea = root.querySelector("#unlocked-cleanup-area");
+    const relockBtn = root.querySelector("#relock-cleanup-btn");
+    unlockBtn?.addEventListener("click", () => {
       if (!isOwner()) return;
-      const res = await confirmAction({
-        title: "Clear all entered test shop data?",
-        message: "This permanently deletes all work entries, payments, expenses, customers, enquiries, inventory, purchases, suppliers, reminders, daily closings, and private shop attachments. Website products, gallery, settings, accounts, and audit logs stay intact.",
-        confirmLabel: "Clear Test Data",
-        danger: true,
-        requireText: "DELETE",
-        requireTextLabel: "Type DELETE to confirm clearing all entered shop data"
-      });
-      if (!res.confirmed) return;
-      try {
-        const { data, error: clrErr } = await client.rpc("rpc_clear_test_shop_data", { p_confirm: "DELETE" });
-        if (clrErr) throw clrErr;
-        if (Array.isArray(data?.storage_paths) && data.storage_paths.length) {
-          await deleteShopFiles(data.storage_paths).catch(() => {});
+      unlockBtn.hidden = true;
+      unlockedArea.hidden = false;
+    });
+    relockBtn?.addEventListener("click", () => {
+      unlockedArea.hidden = true;
+      unlockBtn.hidden = false;
+    });
+
+    root.querySelector("#clear-test-data-btn")?.addEventListener("click", () => {
+      if (!isOwner()) return;
+      const me = getCurrentAdminProfile();
+      const ownerEmail = String(me?.email || "").trim().toLowerCase();
+      const today = todayIST();
+      const REQUIRED_PHRASE = "CLEAR SHOP TEST DATA";
+      let previewData = null;
+
+      openModal({
+        eyebrow: "RESTRICTED OWNER SECURITY ZONE",
+        title: "Clean Up Previous Shop Entries Only",
+        html: `
+          <form id="hr-cleanup-form" class="stack-form">
+            <div class="cleanup-scope-grid">
+              <div class="scope-box safe">
+                <h4>Always Protected (Never Deleted)</h4>
+                <ul>
+                  <li>Website products &amp; categories</li>
+                  <li>Website gallery &amp; settings</li>
+                  <li>All uploaded images &amp; files</li>
+                  <li>Customer enquiries (website/WhatsApp)</li>
+                  <li>Owner &amp; staff accounts + audit log</li>
+                </ul>
+              </div>
+              <div class="scope-box danger">
+                <h4>Eligible Previous Shop Entries</h4>
+                <ul>
+                  <li>Payments &amp; expenses (&le; cutoff date)</li>
+                  <li>Work entries without newer payments</li>
+                  <li>Reminders &amp; daily closings</li>
+                  <li>Optional: purchases &amp; stock logs</li>
+                  <li>Optional: unused customers &amp; suppliers</li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="form-grid">
+              <div class="field">
+                <label for="hr-cutoff">Delete shop entries dated on or before *</label>
+                <input id="hr-cutoff" name="cutoff_date" type="date" value="${today}" max="${today}" required>
+                <small>Newer entries after this date are never deleted.</small>
+              </div>
+              <div class="field">
+                <label>Optional Extra Shop Scope (Off by Default)</label>
+                <label class="check-row" style="margin-top:4px"><input type="checkbox" id="hr-inc-inv" name="include_inventory"><span>Include previous purchases &amp; stock movements (rolls back stock)</span></label>
+                <label class="check-row"><input type="checkbox" id="hr-inc-parties" name="include_unused_parties"><span>Include unused customers &amp; suppliers (no remaining links)</span></label>
+              </div>
+            </div>
+
+            <div class="cleanup-preview-box">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                <strong>Step 1: Preview Exact Counts</strong>
+                <button type="button" class="btn btn-outline btn-sm" id="hr-preview-btn">
+                  <i data-lucide="search"></i><span>Preview Counts</span>
+                </button>
+              </div>
+              <div id="hr-preview-output" class="muted" style="margin-top:8px">Click Preview Counts before deletion can be unlocked.</div>
+            </div>
+
+            <div class="form-grid">
+              <div class="field">
+                <label for="hr-email">Step 2: Confirm Owner Email *</label>
+                <input id="hr-email" name="owner_email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="${escapeHtml(ownerEmail || "owner@email.com")}" required>
+              </div>
+              <div class="field">
+                <label for="hr-password">Step 3: Re-enter Owner Password *</label>
+                <div class="password-field">
+                  <input id="hr-password" name="owner_password" type="password" autocomplete="current-password" placeholder="Enter your owner password" required>
+                  <button type="button" class="password-toggle" data-toggle-password="hr-password" aria-label="Show password" aria-pressed="false" title="Show password">
+                    <i data-lucide="eye"></i>
+                  </button>
+                </div>
+              </div>
+              <div class="field span-2">
+                <label for="hr-phrase">Step 4: Type <strong>${REQUIRED_PHRASE}</strong> exactly *</label>
+                <input id="hr-phrase" name="confirm_phrase" type="text" autocomplete="off" spellcheck="false" placeholder="${REQUIRED_PHRASE}" required>
+              </div>
+            </div>
+
+            <label class="check-row">
+              <input type="checkbox" id="hr-ack" required>
+              <span>I understand these previous shop entries will be permanently deleted, while all website data, enquiries, and images remain untouched.</span>
+            </label>
+
+            <p id="hr-error" class="form-status error" hidden></p>
+
+            <div class="modal-actions">
+              <button type="submit" class="btn btn-danger" id="hr-submit-btn" disabled>
+                <i data-lucide="trash-2"></i><span>Permanently Delete Previous Shop Entries</span>
+              </button>
+            </div>
+          </form>
+        `,
+        onMount(body, close) {
+          refreshIcons(body);
+          initPasswordToggles(body);
+
+          const cutoffEl = body.querySelector("#hr-cutoff");
+          const invEl = body.querySelector("#hr-inc-inv");
+          const partiesEl = body.querySelector("#hr-inc-parties");
+          const previewBtn = body.querySelector("#hr-preview-btn");
+          const previewOut = body.querySelector("#hr-preview-output");
+          const emailEl = body.querySelector("#hr-email");
+          const passEl = body.querySelector("#hr-password");
+          const phraseEl = body.querySelector("#hr-phrase");
+          const ackEl = body.querySelector("#hr-ack");
+          const errEl = body.querySelector("#hr-error");
+          const submitBtn = body.querySelector("#hr-submit-btn");
+
+          const showErr = (msg) => {
+            errEl.textContent = msg;
+            errEl.hidden = !msg;
+          };
+
+          const syncSubmitState = () => {
+            const ready = Boolean(
+              previewData &&
+              emailEl.value.trim() &&
+              passEl.value &&
+              phraseEl.value.trim() === REQUIRED_PHRASE &&
+              ackEl.checked &&
+              cutoffEl.value &&
+              cutoffEl.value <= today
+            );
+            submitBtn.disabled = !ready;
+          };
+
+          const invalidatePreview = () => {
+            previewData = null;
+            previewOut.innerHTML = `<span class="muted">Scope changed — click Preview Counts again to verify exact rows.</span>`;
+            syncSubmitState();
+          };
+
+          [cutoffEl, invEl, partiesEl].forEach((el) => el.addEventListener("change", invalidatePreview));
+          [emailEl, passEl, phraseEl, ackEl].forEach((el) => {
+            el.addEventListener("input", syncSubmitState);
+            el.addEventListener("change", syncSubmitState);
+          });
+
+          previewBtn.addEventListener("click", async () => {
+            showErr("");
+            const cutoff = cutoffEl.value;
+            if (!cutoff || cutoff > today) {
+              showErr("Select a valid cutoff date on or before today.");
+              return;
+            }
+            previewBtn.disabled = true;
+            previewOut.textContent = "Checking eligible shop entries…";
+            try {
+              const { data, error: pvErr } = await client.rpc("rpc_preview_shop_test_data_cleanup", {
+                p_cutoff_date: cutoff,
+                p_include_inventory: invEl.checked,
+                p_include_unused_parties: partiesEl.checked
+              });
+              if (pvErr) throw pvErr;
+              previewData = data;
+              const items = [
+                ["Work Entries", data.work_entries],
+                ["Payments", data.payments],
+                ["Expenses", data.expenses],
+                ["Reminders", data.reminders],
+                ["Daily Closings", data.daily_closings]
+              ];
+              if (invEl.checked) {
+                items.push(["Purchases", data.purchases], ["Stock Movements", data.inventory_movements]);
+              }
+              if (partiesEl.checked) {
+                items.push(["Unused Customers", data.unused_customers], ["Unused Suppliers", data.unused_suppliers]);
+              }
+              const skippedNotes = [];
+              if (data.work_entries_skipped_newer_payments > 0) {
+                skippedNotes.push(`${data.work_entries_skipped_newer_payments} work entry(ies) kept because they have newer payments`);
+              }
+              if (data.purchases_skipped_newer_expenses > 0) {
+                skippedNotes.push(`${data.purchases_skipped_newer_expenses} purchase(s) kept because they have newer expenses`);
+              }
+              previewOut.innerHTML = `
+                <div>Eligible shop entries dated on or before <strong>${formatDateIN(data.cutoff_date)}</strong> (website items &amp; all images stay untouched):</div>
+                <div class="cleanup-preview-grid">
+                  ${items.map(([label, count]) => `<div class="cleanup-preview-item"><strong>${Number(count || 0)}</strong><span>${escapeHtml(label)}</span></div>`).join("")}
+                </div>
+                ${skippedNotes.length ? `<div class="muted" style="margin-top:8px">Auto-protected: ${escapeHtml(skippedNotes.join(" · "))}</div>` : ""}
+              `;
+            } catch (err) {
+              previewData = null;
+              previewOut.innerHTML = `<span class="text-danger">${escapeHtml(err.message || "Could not preview cleanup counts.")}</span>`;
+            } finally {
+              previewBtn.disabled = false;
+              syncSubmitState();
+            }
+          });
+
+          body.querySelector("#hr-cleanup-form").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            showErr("");
+            if (!isOwner()) {
+              showErr("Access denied: only the active shop owner can perform this action.");
+              return;
+            }
+            if (!previewData) {
+              showErr("Run Preview Counts first.");
+              return;
+            }
+            const typedEmail = emailEl.value.trim().toLowerCase();
+            if (ownerEmail && typedEmail !== ownerEmail) {
+              showErr("Owner email does not match your signed-in account.");
+              return;
+            }
+            if (phraseEl.value.trim() !== REQUIRED_PHRASE) {
+              showErr(`Type exactly: ${REQUIRED_PHRASE}`);
+              return;
+            }
+
+            submitBtn.disabled = true;
+            try {
+              const { data: sessionRes } = await client.auth.getUser();
+              const currentUid = sessionRes?.user?.id;
+              if (!currentUid) throw new Error("Your session expired. Sign in again.");
+
+              // Re-authenticate live with password so an unattended session cannot trigger deletion
+              const { data: authData, error: authErr } = await client.auth.signInWithPassword({
+                email: typedEmail,
+                password: passEl.value
+              });
+              if (authErr || !authData?.user || authData.user.id !== currentUid) {
+                throw new Error("Owner password verification failed. Nothing was deleted.");
+              }
+
+              const { data: res, error: clrErr } = await client.rpc("rpc_clear_test_shop_data", {
+                p_confirm_phrase: REQUIRED_PHRASE,
+                p_owner_email: typedEmail,
+                p_cutoff_date: cutoffEl.value,
+                p_include_inventory: invEl.checked,
+                p_include_unused_parties: partiesEl.checked
+              });
+              if (clrErr) throw clrErr;
+
+              const d = res?.deleted || {};
+              const totalRemoved = Object.values(d).reduce((s, n) => s + Number(n || 0), 0);
+              toast(`Cleared ${totalRemoved} previous shop entries. Website data & all images preserved.`, "success");
+              close();
+              unlockedArea.hidden = true;
+              unlockBtn.hidden = false;
+              ctx.refreshCounts?.();
+            } catch (err) {
+              showErr(err.message || "Cleanup failed. Nothing was deleted.");
+              syncSubmitState();
+            }
+          });
         }
-        toast("Entered test data cleared.", "success");
-        ctx.refreshCounts?.();
-      } catch (err) {
-        toast(err.message || "Could not clear test data.", "error");
-      }
+      });
     });
   } catch (err) {
     root.innerHTML = isSchemaMissingError(err) ? renderMigrationNotice() : `<p class="form-status error">${escapeHtml(err.message)}</p>`;

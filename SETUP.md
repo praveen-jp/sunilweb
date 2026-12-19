@@ -117,5 +117,9 @@ The admin panel (`/admin`) has been upgraded into a unified **Shop Management** 
    - Restricts refunds, payment/expense reversals, inventory/purchase changes, website CMS changes, and silent deletion strictly to `owner` accounts.
 5. Also run `supabase/migrations/004_owner_delete_controls_and_privacy.sql` in the SQL Editor.
    - Tightens `admin_users` privacy so staff can only read their own allow-list row.
-   - Removes direct table DELETE policies on financial/stock ledgers and adds audited owner-only delete RPCs (`rpc_delete_payment`, `rpc_delete_expense`, `rpc_delete_customer`, `rpc_delete_purchase`, `rpc_delete_material`, `rpc_delete_supplier`) plus `rpc_clear_test_shop_data` (requires typing `DELETE` and preserves accounts, website catalogue, gallery, settings, and audit logs).
-6. **Staff Desk (`/staff`)**: Staff accounts are strictly blocked from `/admin` and redirected to the mobile-friendly Staff Desk to add/edit walk-in work, update job status, collect Cash/UPI/Bank payments, record shop expenses, and follow up on pending dues. Owners can open `/admin` or switch to `/staff` anytime.
+   - Removes direct table DELETE policies on financial/stock ledgers and adds audited owner-only delete RPCs (`rpc_delete_payment`, `rpc_delete_expense`, `rpc_delete_customer`, `rpc_delete_purchase`, `rpc_delete_material`, `rpc_delete_supplier`).
+6. Also run `supabase/migrations/005_harden_test_data_cleanup.sql` in the SQL Editor.
+   - Replaces the basic cleanup function with a hardened high-risk owner-only cutoff-date cleanup (`rpc_preview_shop_test_data_cleanup` + `rpc_clear_test_shop_data`).
+   - Requires owner password re-authentication in the UI, matching owner email, a non-future cutoff date, count preview, and typing `CLEAR SHOP TEST DATA`.
+   - Strictly protects all website CMS data (`products`, `categories`, `website_gallery`, `website_settings`), `enquiries`, `admin_users`, `audit_logs`, and **all Storage images/files**.
+7. **Staff Desk (`/staff`)**: Staff accounts are strictly blocked from `/admin` and redirected to the mobile-friendly Staff Desk to add/edit walk-in work, update job status, collect Cash/UPI/Bank payments, record shop expenses, and follow up on pending dues. Owners can open `/admin` or switch to `/staff` anytime.
