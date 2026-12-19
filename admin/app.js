@@ -1,5 +1,5 @@
 import { escapeHtml, t, todayIST } from "./i18n.js";
-import { getSupabaseClient, isOwner, signOutAdmin, verifyAdminAccess } from "./supabase.js";
+import { getSupabaseClient, isOwner, signOutAdmin, verifyOwnerAccess } from "./supabase.js";
 import { initOverlayControls, refreshIcons, toast } from "./ui.js";
 import { renderDashboardView, renderRemindersView } from "./dashboard.js";
 import { openWorkDrawer, openWorkModal, openPaymentModal, renderDailyWorkflowView, renderWorkRegisterView } from "./work.js";
@@ -86,7 +86,8 @@ async function refreshCounts() {
 
 async function navigate(route, extraCtx = {}) {
   if (!isOwner()) {
-    window.location.replace("/staff");
+    await signOutAdmin();
+    showWorkspace({ ok: false, reason: "not_owner" });
     return;
   }
   const meta = ROUTE_META[route] || ROUTE_META.dashboard;
@@ -154,24 +155,38 @@ function showWorkspace(accessResult) {
     appShell.hidden = true;
     staffRoot.hidden = true;
     staffRoot.innerHTML = "";
+    statusEl.classList.remove("error");
     if (accessResult.reason === "missing_config") {
       statusEl.textContent = "Add your Supabase Project URL and anon key in supabase-config.js first.";
       statusEl.classList.add("error");
       document.getElementById("login-submit").disabled = true;
-    } else if (accessResult.reason === "not_allowlisted") {
-      statusEl.textContent = "This account is signed in, but is not on the approved admin_users allow-list.";
+    } else if (accessResult.reason === "staff_blocked") {
+      statusEl.textContent = "Access denied. Staff accounts cannot sign in to the Admin portal. Use the Staff Desk at /staff.";
       statusEl.classList.add("error");
+    } else if (accessResult.reason === "role_conflict") {
+      statusEl.textContent = "Access blocked due to a conflicting account setup (UUID exists in both Owner and Staff tables).";
+      statusEl.classList.add("error");
+    } else if (accessResult.reason === "not_owner" || accessResult.reason === "not_allowlisted") {
+      statusEl.textContent = "Access denied. Only active Owner/Admin accounts can sign in here.";
+      statusEl.classList.add("error");
+    } else if (accessResult.reason === "auth_error") {
+      statusEl.textContent = accessResult.message || "Could not verify admin access.";
+      statusEl.classList.add("error");
+    } else {
+      statusEl.textContent = "";
     }
     return;
   }
 
-  // Staff accounts cannot access /admin — redirect straight to /staff
+  // Defense-in-depth: never render Admin UI if role is anything other than active owner
   if (!isOwner()) {
-    loginScreen.hidden = true;
+    loginScreen.hidden = false;
     appShell.hidden = true;
     staffRoot.hidden = true;
     staffRoot.innerHTML = "";
-    window.location.replace("/staff");
+    signOutAdmin().catch(() => {});
+    statusEl.textContent = "Access denied. Only active Owner/Admin accounts can access /admin.";
+    statusEl.classList.add("error");
     return;
   }
 
@@ -219,10 +234,10 @@ async function init() {
       btn.disabled = false;
       return;
     }
-    const access = await verifyAdminAccess();
-    if (!access.ok) {
+    const access = await verifyOwnerAccess();
+    if (!access.ok || !isOwner()) {
       await signOutAdmin();
-      showWorkspace(access);
+      showWorkspace(access.ok ? { ok: false, reason: "not_owner" } : access);
       btn.disabled = false;
       return;
     }
@@ -274,7 +289,7 @@ async function init() {
   });
 
   document.getElementById("switch-staff-btn")?.addEventListener("click", async () => {
-    const access = await verifyAdminAccess();
+    const access = await verifyOwnerAccess();
     if (access.ok && isOwner()) openStaffView(access.admin);
   });
 
@@ -285,7 +300,10 @@ async function init() {
     }
   });
 
-  const access = await verifyAdminAccess();
+  const access = await verifyOwnerAccess();
+  if (!access.ok && access.session) {
+    await signOutAdmin();
+  }
   showWorkspace(access);
 }
 

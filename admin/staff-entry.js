@@ -1,4 +1,4 @@
-import { getSupabaseClient, isOwner, signOutAdmin, verifyAdminAccess } from "./supabase.js";
+import { getSupabaseClient, isOwner, signOutAdmin, verifyStaffAccess } from "./supabase.js";
 import { renderStaffDesk } from "./staff.js";
 import { initOverlayControls, refreshIcons, toast } from "./ui.js";
 
@@ -11,13 +11,22 @@ function showStaffAuth(access) {
     loginScreen.hidden = false;
     staffRoot.hidden = true;
     staffRoot.innerHTML = "";
+    statusEl.classList.remove("error");
     if (access.reason === "missing_config") {
       statusEl.textContent = "Add your Supabase Project URL and anon key in supabase-config.js first.";
       statusEl.classList.add("error");
       document.getElementById("login-submit").disabled = true;
-    } else if (access.reason === "not_allowlisted") {
-      statusEl.textContent = "This account is not yet added to public.admin_users. Ask the shop owner to activate it.";
+    } else if (access.reason === "disabled") {
+      statusEl.textContent = "This staff account is currently disabled. Contact the shop owner.";
       statusEl.classList.add("error");
+    } else if (access.reason === "not_staff_allowlisted" || access.reason === "not_allowlisted") {
+      statusEl.textContent = "This account is not yet activated in the Staff list. Ask the shop owner to add it.";
+      statusEl.classList.add("error");
+    } else if (access.reason === "auth_error") {
+      statusEl.textContent = access.message || "Could not verify staff access.";
+      statusEl.classList.add("error");
+    } else {
+      statusEl.textContent = "";
     }
     return;
   }
@@ -67,7 +76,7 @@ async function init() {
       btn.disabled = false;
       return;
     }
-    const access = await verifyAdminAccess();
+    const access = await verifyStaffAccess();
     if (!access.ok) {
       await signOutAdmin();
     }
@@ -75,7 +84,10 @@ async function init() {
     showStaffAuth(access);
   });
 
-  const access = await verifyAdminAccess();
+  const access = await verifyStaffAccess();
+  if (!access.ok && access.session) {
+    await signOutAdmin();
+  }
   showStaffAuth(access);
 }
 

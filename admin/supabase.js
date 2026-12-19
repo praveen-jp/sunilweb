@@ -40,23 +40,40 @@ export function isOwner() {
   return currentAdminProfile?.is_active === true && currentAdminProfile?.role === "owner";
 }
 
-export async function verifyAdminAccess() {
+export function isStaff() {
+  return currentAdminProfile?.is_active === true && currentAdminProfile?.role === "staff";
+}
+
+async function getActiveSession(client) {
+  const { data: sessionData, error: sessionErr } = await client.auth.getSession();
+  if (sessionErr) {
+    return { session: null, error: sessionErr.message };
+  }
+  return { session: sessionData?.session || null, error: null };
+}
+
+/**
+ * STRICT OWNER / ADMIN CHECK — used exclusively by /admin.
+ * Fail-closed: NEVER falls back to granting 'owner'.
+ * Rejects staff accounts even if they hold a valid Supabase Auth login.
+ */
+export async function verifyOwnerAccess() {
   const client = getSupabaseClient();
   if (!client) {
     clearAdminSession();
     return { ok: false, reason: "missing_config" };
   }
-  const { data: sessionData, error: sessionErr } = await client.auth.getSession();
+  const { session, error: sessionErr } = await getActiveSession(client);
   if (sessionErr) {
     clearAdminSession();
-    return { ok: false, reason: "auth_error", message: sessionErr.message };
+    return { ok: false, reason: "auth_error", message: sessionErr };
   }
-  const session = sessionData?.session;
   if (!session) {
     clearAdminSession();
     return { ok: false, reason: "no_session" };
   }
 
+  // Must exist in public.admin_users with explicit role='owner' and is_active=true
   const { data: adminRow, error: adminErr } = await client
     .from("admin_users")
     .select("user_id, display_name, role, is_active")
@@ -64,41 +81,125 @@ export async function verifyAdminAccess() {
     .maybeSingle();
 
   if (adminErr) {
-    // Fallback if migration 002 columns are not yet applied in Supabase
-    const { data: legacyRow, error: legacyErr } = await client
-      .from("admin_users")
-      .select("user_id")
-      .eq("user_id", session.user.id)
-      .maybeSingle();
-    if (legacyErr || !legacyRow) {
-      clearAdminSession();
-      return { ok: false, reason: "not_allowlisted", session };
-    }
-    currentAdminProfile = {
-      user_id: legacyRow.user_id,
-      email: session.user.email,
-      display_name: session.user.email?.split("@")[0] || "Admin",
-      role: "owner",
-      is_active: true,
-      migrationPending: true
-    };
-    return { ok: true, session, admin: currentAdminProfile };
+    clearAdminSession();
+    return { ok: false, reason: "auth_error", message: adminErr.message };
   }
 
-  if (!adminRow || !adminRow.is_active) {
+  if (!adminRow || adminRow.is_active !== true || adminRow.role !== "owner") {
+    // Check if this is a staff account so we can give a clear message (still strictly DENIED)
+    const { data: staffRow } = await client
+      .from("staff_users")
+      .select("user_id, is_active")
+      .eq("user_id", session.user.id)
+      .maybeSingle();
+    const isStaffAccount = Boolean(staffRow) || (adminRow && adminRow.role === "staff");
     clearAdminSession();
-    return { ok: false, reason: "not_allowlisted", session };
+    return {
+      ok: false,
+      reason: isStaffAccount ? "staff_blocked" : "not_owner",
+      session
+    };
+  }
+
+  // Defense-in-depth: block if the same UUID somehow appears in staff_users
+  const { data: overlapRow, error: overlapErr } = await client
+    .from("staff_users")
+    .select("user_id")
+    .eq("user_id", session.user.id)
+    .maybeSingle();
+
+  if (!overlapErr && overlapRow) {
+    clearAdminSession();
+    return { ok: false, reason: "role_conflict", session };
   }
 
   currentAdminProfile = {
     user_id: adminRow.user_id,
     email: session.user.email,
     display_name: adminRow.display_name || session.user.email?.split("@")[0] || "Admin",
-    role: adminRow.role || "staff",
-    is_active: adminRow.is_active,
-    migrationPending: false
+    role: "owner",
+    is_active: true,
+    source: "admin_users"
   };
   return { ok: true, session, admin: currentAdminProfile };
+}
+
+/**
+ * STAFF DESK CHECK — used exclusively by /staff.
+ * Checks public.staff_users first. Also permits active owners to preview /staff.
+ * Fail-closed: never escalates a staff user to owner.
+ */
+export async function verifyStaffAccess() {
+  const client = getSupabaseClient();
+  if (!client) {
+    clearAdminSession();
+    return { ok: false, reason: "missing_config" };
+  }
+  const { session, error: sessionErr } = await getActiveSession(client);
+  if (sessionErr) {
+    clearAdminSession();
+    return { ok: false, reason: "auth_error", message: sessionErr };
+  }
+  if (!session) {
+    clearAdminSession();
+    return { ok: false, reason: "no_session" };
+  }
+
+  // 1. Check dedicated staff_users table
+  const { data: staffRow, error: staffErr } = await client
+    .from("staff_users")
+    .select("user_id, display_name, is_active")
+    .eq("user_id", session.user.id)
+    .maybeSingle();
+
+  if (!staffErr && staffRow) {
+    if (staffRow.is_active !== true) {
+      clearAdminSession();
+      return { ok: false, reason: "disabled", session };
+    }
+    currentAdminProfile = {
+      user_id: staffRow.user_id,
+      email: session.user.email,
+      display_name: staffRow.display_name || session.user.email?.split("@")[0] || "Staff",
+      role: "staff",
+      is_active: true,
+      source: "staff_users"
+    };
+    return { ok: true, session, admin: currentAdminProfile };
+  }
+
+  // 2. Allow active owner preview (or legacy pre-006 staff row strictly capped at role='staff' if not explicitly owner)
+  const { data: adminRow, error: adminErr } = await client
+    .from("admin_users")
+    .select("user_id, display_name, role, is_active")
+    .eq("user_id", session.user.id)
+    .maybeSingle();
+
+  if (adminErr || !adminRow) {
+    clearAdminSession();
+    return { ok: false, reason: "not_staff_allowlisted", session };
+  }
+  if (adminRow.is_active !== true) {
+    clearAdminSession();
+    return { ok: false, reason: "disabled", session };
+  }
+
+  // If migration 006 is not run yet and a legacy role='staff' row sits in admin_users, keep them strictly 'staff'
+  const verifiedRole = adminRow.role === "owner" ? "owner" : "staff";
+  currentAdminProfile = {
+    user_id: adminRow.user_id,
+    email: session.user.email,
+    display_name: adminRow.display_name || session.user.email?.split("@")[0] || (verifiedRole === "owner" ? "Owner" : "Staff"),
+    role: verifiedRole,
+    is_active: true,
+    source: "admin_users"
+  };
+  return { ok: true, session, admin: currentAdminProfile };
+}
+
+// Keep alias strictly owner-only so no caller can accidentally accept staff as admin
+export async function verifyAdminAccess() {
+  return verifyOwnerAccess();
 }
 
 export async function logAudit(entityType, entityId, action, details = {}) {

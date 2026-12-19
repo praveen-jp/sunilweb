@@ -1026,7 +1026,7 @@ export async function renderSettingsView(ctx) {
   }
 }
 
-// 7. Staff & Access
+// 7. Staff & Access Control (Strictly Separated Owner vs. Staff tables)
 export async function renderStaffView(ctx) {
   const { root } = ctx;
   root.innerHTML = `<div class="loading-panel">Loading Staff &amp; Access…</div>`;
@@ -1034,84 +1034,135 @@ export async function renderStaffView(ctx) {
   const me = getCurrentAdminProfile();
 
   try {
-    const { data: admins = [], error } = await client.from("admin_users").select("*").order("created_at");
-    if (error) throw error;
+    const [
+      { data: owners = [], error: oErr },
+      { data: staffList = [], error: sErr }
+    ] = await Promise.all([
+      client.from("admin_users").select("user_id, display_name, role, is_active, created_at").order("created_at"),
+      client.from("staff_users").select("user_id, display_name, is_active, notes, created_at").order("created_at")
+    ]);
+    if (oErr) throw oErr;
+
+    const migration006Missing = Boolean(sErr && isSchemaMissingError(sErr));
+    if (sErr && !migration006Missing) throw sErr;
+
     const canManage = isOwner();
 
     root.innerHTML = `
       <div class="page-header">
         <div>
           <h1>Staff &amp; Access Control</h1>
-          <p class="page-subtitle">Owners have full Admin control (including delete, cancel &amp; reversals). Staff only add/edit walk-in work and record daily money flow.</p>
+          <p class="page-subtitle">Admin/Owner and Staff accounts are stored in completely separate tables. Staff can never sign in to /admin.</p>
         </div>
         <div class="page-actions">
           <a href="/staff" target="_blank" rel="noopener" class="btn btn-outline btn-sm"><i data-lucide="smartphone"></i><span>Open Staff Desk</span></a>
-          ${canManage ? `<button type="button" class="btn btn-accent btn-sm" id="add-staff-btn"><i data-lucide="user-plus"></i><span>Add Staff UUID</span></button>` : ""}
+          ${canManage && !migration006Missing ? `<button type="button" class="btn btn-accent btn-sm" id="add-staff-btn"><i data-lucide="user-plus"></i><span>Add Staff Account</span></button>` : ""}
         </div>
       </div>
 
+      ${migration006Missing ? `
+        <div class="notice-bar" style="border-left:3px solid var(--danger)">
+          <span><strong>Action required:</strong> Run <code>supabase/migrations/006_separate_admin_and_staff_tables.sql</code> in your Supabase SQL Editor to separate Owner and Staff into dedicated tables and remove the default owner loophole.</span>
+        </div>
+      ` : ""}
+
       <div class="notice-bar">
-        <span>Signed in as <strong>${escapeHtml(me?.email || "")}</strong> (${escapeHtml(me?.role || "unknown")}). <strong>Strict separation:</strong> Staff are blocked from /admin and can only use /staff to add/edit walk-in work and record daily money flow.</span>
+        <span>Signed in as <strong>${escapeHtml(me?.email || "")}</strong> (Owner). <strong>Zero overlap rule:</strong> Adding someone to Staff puts them in <code>public.staff_users</code> only—they have zero access to <code>/admin</code>, settings, website content, deletions, or reversals.</span>
       </div>
 
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead><tr><th>User UUID</th><th>Display Name</th><th>Role</th><th>Status</th><th>Added</th>${canManage ? `<th class="actions">Actions</th>` : ""}</tr></thead>
-          <tbody>
-            ${admins.map((a) => `
-              <tr>
-                <td class="tabular" style="font-size:12px">${escapeHtml(a.user_id)}</td>
-                <td><strong>${escapeHtml(a.display_name || "Admin")}</strong></td>
-                <td>${escapeHtml(a.role || "staff")}${a.role !== "owner" ? ` <span class="muted" style="font-size:11px">(Staff Desk)</span>` : ""}</td>
-                <td><span class="status-label ${a.is_active !== false ? "success" : "danger"}">${a.is_active !== false ? "Active" : "Disabled"}</span></td>
-                <td class="tabular">${formatDateIN(a.created_at)}</td>
-                ${canManage ? `
-                <td class="actions">
-                  <button type="button" class="btn btn-ghost btn-sm" data-edit-staff="${escapeHtml(a.user_id)}">Edit</button>
-                  ${a.user_id !== me?.user_id ? `<button type="button" class="btn btn-ghost btn-sm ${a.is_active !== false ? "text-danger" : ""}" data-toggle-staff="${escapeHtml(a.user_id)}" data-active="${a.is_active !== false ? "1" : "0"}">${a.is_active !== false ? "Disable" : "Enable"}</button>` : ""}
-                </td>` : ""}
-              </tr>
-            `).join("")}
-          </tbody>
-        </table>
-      </div>
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-title">Shop Staff Accounts (${(staffList || []).length})</h3>
+            <p class="muted" style="font-size:12px;margin:4px 0 0">Stored in <code>public.staff_users</code>. Can only use <code>/staff</code> to add/edit walk-in work and daily money flow.</p>
+          </div>
+          <span class="status-label info">Staff Desk Only</span>
+        </div>
+        ${(staffList || []).length ? `
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>User UUID</th><th>Display Name</th><th>Notes</th><th>Status</th><th>Added</th>${canManage ? `<th class="actions">Actions</th>` : ""}</tr></thead>
+              <tbody>
+                ${staffList.map((s) => `
+                  <tr>
+                    <td class="tabular" style="font-size:12px">${escapeHtml(s.user_id)}</td>
+                    <td><strong>${escapeHtml(s.display_name || "Staff")}</strong></td>
+                    <td class="muted" style="font-size:12px">${escapeHtml(s.notes || "—")}</td>
+                    <td><span class="status-label ${s.is_active !== false ? "success" : "danger"}">${s.is_active !== false ? "Active" : "Disabled"}</span></td>
+                    <td class="tabular">${formatDateIN(s.created_at)}</td>
+                    ${canManage ? `
+                    <td class="actions">
+                      <button type="button" class="btn btn-ghost btn-sm" data-edit-staff="${escapeHtml(s.user_id)}">Edit</button>
+                      <button type="button" class="btn btn-ghost btn-sm ${s.is_active !== false ? "text-danger" : ""}" data-toggle-staff="${escapeHtml(s.user_id)}" data-active="${s.is_active !== false ? "1" : "0"}">${s.is_active !== false ? "Disable" : "Enable"}</button>
+                      <button type="button" class="btn btn-ghost btn-sm text-danger" data-del-staff="${escapeHtml(s.user_id)}">Remove</button>
+                    </td>` : ""}
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        ` : `<p class="muted" style="margin:0">${migration006Missing ? "Run migration 006 to enable the dedicated staff list." : "No staff accounts added yet. Click Add Staff Account to grant a staff member access to /staff only."}</p>`}
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-title">Owner / Admin Accounts (${owners.length})</h3>
+            <p class="muted" style="font-size:12px;margin:4px 0 0">Stored in <code>public.admin_users</code> (strictly locked to <code>role = 'owner'</code>). Managed separately in Supabase SQL Editor—never share with staff.</p>
+          </div>
+          <span class="status-label success">Admin Portal</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>User UUID</th><th>Display Name</th><th>Role</th><th>Status</th><th>Added</th></tr></thead>
+            <tbody>
+              ${owners.map((a) => `
+                <tr>
+                  <td class="tabular" style="font-size:12px">${escapeHtml(a.user_id)}</td>
+                  <td><strong>${escapeHtml(a.display_name || "Owner")}</strong></td>
+                  <td>${escapeHtml(a.role || "owner")}</td>
+                  <td><span class="status-label ${a.is_active !== false ? "success" : "danger"}">${a.is_active !== false ? "Active" : "Disabled"}</span></td>
+                  <td class="tabular">${formatDateIN(a.created_at)}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </section>
     `;
 
     refreshIcons(root);
     const openStaffModal = (member = null) => {
       const isEdit = !!member;
       openModal({
-        eyebrow: "STAFF & ACCESS",
-        title: isEdit ? `Edit ${member.display_name || "Member"}` : "Allow-List Staff",
+        eyebrow: "DEDICATED STAFF LIST (NO ADMIN ACCESS)",
+        title: isEdit ? `Edit Staff · ${member.display_name || "Member"}` : "Add Staff Account",
         html: `
           <form id="staff-form" class="stack-form">
+            <p class="muted" style="font-size:12px;margin:0">Saves into <code>public.staff_users</code> only. This user will only be able to sign in at <strong>/staff</strong> and will be strictly blocked from <strong>/admin</strong>.</p>
             <div class="field"><label>Supabase Auth User UUID *</label><input name="user_id" type="text" required ${isEdit ? "readonly" : ""} value="${escapeHtml(member?.user_id || "")}" placeholder="e.g. 123e4567-e89b-12d3-a456-426614174000"></div>
             <div class="field"><label>Display Name *</label><input name="display_name" type="text" required value="${escapeHtml(member?.display_name || "")}" placeholder="e.g. Ramesh (Laser Operator)"></div>
-            <div class="field">
-              <label>Access Role</label>
-              <select name="role">
-                <option value="staff" ${member?.role === "staff" || !isEdit ? "selected" : ""}>Staff (Add/edit work &amp; money flow only — no delete)</option>
-                <option value="owner" ${member?.role === "owner" ? "selected" : ""}>Owner (Full Admin + Delete + Cancel + Reversals)</option>
-              </select>
-            </div>
-            <div class="modal-actions"><button type="submit" class="btn btn-primary">${isEdit ? "Update Access" : "Save Member"}</button></div>
+            <div class="field"><label>Notes (optional)</label><input name="notes" type="text" value="${escapeHtml(member?.notes || "")}" placeholder="e.g. Front desk / workshop shift"></div>
+            <div class="modal-actions"><button type="submit" class="btn btn-primary">${isEdit ? "Update Staff" : "Add to Staff List"}</button></div>
           </form>
         `,
         onMount(body, close) {
           body.querySelector("#staff-form").addEventListener("submit", async (e) => {
             e.preventDefault();
+            if (!isOwner()) return;
             const fd = new FormData(e.currentTarget);
             const payload = {
               user_id: String(fd.get("user_id") || "").trim(),
               display_name: String(fd.get("display_name") || "").trim(),
-              role: String(fd.get("role") || "staff"),
+              notes: String(fd.get("notes") || "").trim(),
               is_active: member ? member.is_active !== false : true
             };
             const res = isEdit
-              ? await client.from("admin_users").update({ display_name: payload.display_name, role: payload.role }).eq("user_id", member.user_id)
-              : await client.from("admin_users").insert(payload);
+              ? await client.from("staff_users").update({ display_name: payload.display_name, notes: payload.notes }).eq("user_id", member.user_id)
+              : await client.from("staff_users").insert(payload);
             if (res.error) { toast(res.error.message, "error"); return; }
-            toast("Access updated.", "success");
+            await logAudit("staff", payload.user_id, isEdit ? "update_staff" : "add_staff", { display_name: payload.display_name });
+            toast(isEdit ? "Staff account updated." : "Staff account added (Staff Desk only).", "success");
             close();
             renderStaffView(ctx);
           });
@@ -1122,16 +1173,37 @@ export async function renderStaffView(ctx) {
     root.querySelector("#add-staff-btn")?.addEventListener("click", () => openStaffModal(null));
     root.querySelectorAll("[data-edit-staff]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const m = admins.find((a) => a.user_id === btn.dataset.editStaff);
+        const m = staffList.find((s) => s.user_id === btn.dataset.editStaff);
         if (m) openStaffModal(m);
       });
     });
     root.querySelectorAll("[data-toggle-staff]").forEach((btn) => {
       btn.addEventListener("click", async () => {
+        if (!isOwner()) return;
         const active = btn.dataset.active === "1";
-        const { error: uErr } = await client.from("admin_users").update({ is_active: !active }).eq("user_id", btn.dataset.toggleStaff);
+        const { error: uErr } = await client.from("staff_users").update({ is_active: !active }).eq("user_id", btn.dataset.toggleStaff);
         if (uErr) { toast(uErr.message, "error"); return; }
-        toast(!active ? "Account enabled." : "Account disabled.", "success");
+        await logAudit("staff", btn.dataset.toggleStaff, !active ? "enable_staff" : "disable_staff", {});
+        toast(!active ? "Staff account enabled." : "Staff account disabled.", "success");
+        renderStaffView(ctx);
+      });
+    });
+    root.querySelectorAll("[data-del-staff]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!isOwner()) return;
+        const m = staffList.find((s) => s.user_id === btn.dataset.delStaff);
+        if (!m) return;
+        const res = await confirmAction({
+          title: `Remove staff "${m.display_name || "member"}"?`,
+          message: "Immediately revokes this account's access to /staff. Their work history stays intact.",
+          confirmLabel: "Remove Access",
+          danger: true
+        });
+        if (!res.confirmed) return;
+        const { error: dErr } = await client.from("staff_users").delete().eq("user_id", m.user_id);
+        if (dErr) { toast(dErr.message, "error"); return; }
+        await logAudit("staff", m.user_id, "remove_staff", { display_name: m.display_name });
+        toast("Staff access removed.", "success");
         renderStaffView(ctx);
       });
     });

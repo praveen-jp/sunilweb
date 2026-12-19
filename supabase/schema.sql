@@ -130,9 +130,11 @@ on storage.objects for delete
 to authenticated
 using (bucket_id = 'product-images' and public.is_sunil_admin());
 
--- After creating the first admin user in Supabase Authentication -> Users,
--- add their UUID here (replace the example UUID):
--- insert into public.admin_users (user_id) values ('00000000-0000-0000-0000-000000000000');
+-- After creating the OWNER/ADMIN user in Supabase Authentication -> Users,
+-- run migrations 002 through 006, then add ONLY the owner UUID explicitly:
+--   insert into public.admin_users (user_id, display_name, role, is_active)
+--   values ('00000000-0000-0000-0000-000000000000', 'Shop Owner', 'owner', true);
+-- NEVER add staff UUIDs to public.admin_users! Add staff to public.staff_users instead.
 
 insert into public.categories (name, slug, display_order) values
   ('Signage', 'signage', 1),
