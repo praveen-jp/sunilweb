@@ -24,17 +24,38 @@ export function getCurrentAdminProfile() {
   return currentAdminProfile;
 }
 
+export function clearAdminSession() {
+  currentAdminProfile = null;
+}
+
+export async function signOutAdmin() {
+  clearAdminSession();
+  const client = getSupabaseClient();
+  if (client) {
+    await client.auth.signOut();
+  }
+}
+
 export function isOwner() {
   return currentAdminProfile?.is_active === true && currentAdminProfile?.role === "owner";
 }
 
 export async function verifyAdminAccess() {
   const client = getSupabaseClient();
-  if (!client) return { ok: false, reason: "missing_config" };
+  if (!client) {
+    clearAdminSession();
+    return { ok: false, reason: "missing_config" };
+  }
   const { data: sessionData, error: sessionErr } = await client.auth.getSession();
-  if (sessionErr) return { ok: false, reason: "auth_error", message: sessionErr.message };
+  if (sessionErr) {
+    clearAdminSession();
+    return { ok: false, reason: "auth_error", message: sessionErr.message };
+  }
   const session = sessionData?.session;
-  if (!session) return { ok: false, reason: "no_session" };
+  if (!session) {
+    clearAdminSession();
+    return { ok: false, reason: "no_session" };
+  }
 
   const { data: adminRow, error: adminErr } = await client
     .from("admin_users")
@@ -50,6 +71,7 @@ export async function verifyAdminAccess() {
       .eq("user_id", session.user.id)
       .maybeSingle();
     if (legacyErr || !legacyRow) {
+      clearAdminSession();
       return { ok: false, reason: "not_allowlisted", session };
     }
     currentAdminProfile = {
@@ -64,6 +86,7 @@ export async function verifyAdminAccess() {
   }
 
   if (!adminRow || !adminRow.is_active) {
+    clearAdminSession();
     return { ok: false, reason: "not_allowlisted", session };
   }
 
@@ -136,8 +159,9 @@ export async function uploadShopFile(file, folder = "work") {
 
 export async function getShopFileSignedUrl(storagePath) {
   const client = getSupabaseClient();
-  if (!client || !storagePath) return null;
-  const { data, error } = await client.storage.from("shop-files").createSignedUrl(storagePath, 300);
+  const clean = String(storagePath || "").trim();
+  if (!client || !clean || clean.startsWith("/") || clean.includes("..")) return null;
+  const { data, error } = await client.storage.from("shop-files").createSignedUrl(clean, 120);
   if (error) throw error;
   return data?.signedUrl || null;
 }

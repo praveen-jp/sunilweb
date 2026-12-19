@@ -7,6 +7,7 @@ import {
   todayIST
 } from "./i18n.js";
 import {
+  deleteShopFiles,
   getShopFileSignedUrl,
   getSupabaseClient,
   isOwner,
@@ -269,6 +270,7 @@ export async function renderFinanceView(ctx) {
                         ${p.entry_type !== "reversal" && !p.is_reversed
                           ? (isOwner() ? `<button type="button" class="btn btn-ghost btn-sm" data-rev-pay="${escapeHtml(p.id)}">Reverse</button>` : `<span class="muted" style="font-size:11px">Owner only</span>`)
                           : `<span class="muted" style="font-size:11px">${p.is_reversed ? "Reversed" : "Reversal entry"}</span>`}
+                        ${isOwner() ? `<button type="button" class="btn btn-ghost btn-sm text-danger" data-del-pay="${escapeHtml(p.id)}">Delete</button>` : ""}
                       </td>
                     </tr>
                   `;
@@ -306,6 +308,36 @@ export async function renderFinanceView(ctx) {
             }
           });
         });
+
+        host.querySelectorAll("[data-del-pay]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            if (!isOwner()) return;
+            const p = payments.find((item) => item.id === btn.dataset.delPay);
+            if (!p) return;
+            const res = await confirmAction({
+              title: `Delete ${p.receipt_ref}?`,
+              message: `Permanently deletes this ${formatINR(p.amount)} payment entry (and any linked reversal). Only the shop owner can do this.`,
+              confirmLabel: "Delete Payment",
+              danger: true,
+              requireReason: true,
+              reasonLabel: "Reason for deletion"
+            });
+            if (!res.confirmed) return;
+            try {
+              const { error } = await client.rpc("rpc_delete_payment", {
+                p_payment_id: p.id,
+                p_reason: res.reason
+              });
+              if (error) throw error;
+              toast("Payment entry deleted.", "success");
+              ctx.financeTab = "collections";
+              renderFinanceView(ctx);
+              refreshCounts();
+            } catch (err) {
+              toast(err.message, "error");
+            }
+          });
+        });
       }
 
       if (activeTab === "expenses") {
@@ -332,6 +364,7 @@ export async function renderFinanceView(ctx) {
                         ${ex.category !== "reversal" && !ex.is_reversed
                           ? (isOwner() ? `<button type="button" class="btn btn-ghost btn-sm" data-rev-exp="${escapeHtml(ex.id)}">Reverse</button>` : `<span class="muted" style="font-size:11px">Owner only</span>`)
                           : `<span class="muted" style="font-size:11px">${ex.is_reversed ? "Reversed" : "Reversal entry"}</span>`}
+                        ${isOwner() ? `<button type="button" class="btn btn-ghost btn-sm text-danger" data-del-exp="${escapeHtml(ex.id)}">Delete</button>` : ""}
                       </td>
                     </tr>
                   `;
@@ -372,6 +405,39 @@ export async function renderFinanceView(ctx) {
               });
               if (error) throw error;
               toast("Expense reversal recorded.", "success");
+              ctx.financeTab = "expenses";
+              renderFinanceView(ctx);
+              refreshCounts();
+            } catch (err) {
+              toast(err.message, "error");
+            }
+          });
+        });
+
+        host.querySelectorAll("[data-del-exp]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            if (!isOwner()) return;
+            const ex = expenses.find((item) => item.id === btn.dataset.delExp);
+            if (!ex) return;
+            const res = await confirmAction({
+              title: `Delete ${ex.expense_ref}?`,
+              message: `Permanently deletes this ${formatINR(ex.amount)} expense entry (and restores supplier purchase paid balance if linked). Only the shop owner can do this.`,
+              confirmLabel: "Delete Expense",
+              danger: true,
+              requireReason: true,
+              reasonLabel: "Reason for deletion"
+            });
+            if (!res.confirmed) return;
+            try {
+              const { data, error } = await client.rpc("rpc_delete_expense", {
+                p_expense_id: ex.id,
+                p_reason: res.reason
+              });
+              if (error) throw error;
+              if (data?.attachment_path) {
+                await deleteShopFiles([data.attachment_path]).catch(() => {});
+              }
+              toast("Expense entry deleted.", "success");
               ctx.financeTab = "expenses";
               renderFinanceView(ctx);
               refreshCounts();
@@ -552,7 +618,7 @@ export async function renderFinanceView(ctx) {
       <div class="page-header">
         <div>
           <h1>Finance &amp; Cashbook</h1>
-          <p class="page-subtitle">Auditable collections, expenses, dues, and profitability. Transactions use reversals rather than silent deletion.</p>
+          <p class="page-subtitle">Auditable collections, expenses, dues, and profitability. Use reversals for live records; owner-only Delete cleans up entered test entries.</p>
         </div>
         <div class="page-actions">
           <button type="button" class="btn btn-outline" id="fin-add-exp"><i data-lucide="receipt"></i><span>Record Expense</span></button>

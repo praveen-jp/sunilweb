@@ -1,5 +1,5 @@
 import { escapeHtml, t, todayIST } from "./i18n.js";
-import { getSupabaseClient, isOwner, verifyAdminAccess } from "./supabase.js";
+import { getSupabaseClient, isOwner, signOutAdmin, verifyAdminAccess } from "./supabase.js";
 import { initOverlayControls, refreshIcons, toast } from "./ui.js";
 import { renderDashboardView, renderRemindersView } from "./dashboard.js";
 import { openWorkDrawer, openWorkModal, openPaymentModal, renderDailyWorkflowView, renderWorkRegisterView } from "./work.js";
@@ -85,6 +85,10 @@ async function refreshCounts() {
 }
 
 async function navigate(route, extraCtx = {}) {
+  if (!isOwner()) {
+    window.location.replace("/staff");
+    return;
+  }
   const meta = ROUTE_META[route] || ROUTE_META.dashboard;
   activeRoute = ROUTE_META[route] ? route : "dashboard";
   window.location.hash = activeRoute;
@@ -130,7 +134,7 @@ function openStaffView(adminProfile) {
       navigate(activeRoute);
     },
     onSignOut: async () => {
-      await getSupabaseClient().auth.signOut();
+      await signOutAdmin();
       staffRoot.hidden = true;
       staffRoot.innerHTML = "";
       showWorkspace({ ok: false, reason: "no_session" });
@@ -161,13 +165,17 @@ function showWorkspace(accessResult) {
     return;
   }
 
-  loginScreen.hidden = true;
-
-  // Staff accounts always go directly into the simple Staff Desk interface
+  // Staff accounts cannot access /admin — redirect straight to /staff
   if (!isOwner()) {
-    openStaffView(accessResult.admin);
+    loginScreen.hidden = true;
+    appShell.hidden = true;
+    staffRoot.hidden = true;
+    staffRoot.innerHTML = "";
+    window.location.replace("/staff");
     return;
   }
+
+  loginScreen.hidden = true;
 
   staffRoot.hidden = true;
   staffRoot.innerHTML = "";
@@ -213,7 +221,7 @@ async function init() {
     }
     const access = await verifyAdminAccess();
     if (!access.ok) {
-      await client.auth.signOut();
+      await signOutAdmin();
       showWorkspace(access);
       btn.disabled = false;
       return;
@@ -223,7 +231,7 @@ async function init() {
   });
 
   document.getElementById("sign-out-btn").addEventListener("click", async () => {
-    await client.auth.signOut();
+    await signOutAdmin();
     showWorkspace({ ok: false, reason: "no_session" });
   });
 

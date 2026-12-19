@@ -10,6 +10,7 @@ import {
   statusTone
 } from "./i18n.js";
 import {
+  deleteShopFiles,
   getCurrentAdminProfile,
   getSupabaseClient,
   isOwner,
@@ -71,6 +72,7 @@ export async function renderEnquiriesView(ctx) {
                         <button type="button" class="btn btn-teal btn-sm" data-convert-enq="${escapeHtml(e.id)}">Convert to Work</button>
                         ${e.status !== "closed" ? `<button type="button" class="btn btn-ghost btn-sm" data-close-enq="${escapeHtml(e.id)}">Close</button>` : ""}
                       `}
+                    ${isOwner() ? `<button type="button" class="btn btn-ghost btn-sm text-danger" data-del-enq="${escapeHtml(e.id)}">Delete</button>` : ""}
                   </td>
                 </tr>
               `).join("")}
@@ -136,6 +138,27 @@ export async function renderEnquiriesView(ctx) {
       btn.addEventListener("click", async () => {
         const { error: updErr } = await client.from("enquiries").update({ status: "closed" }).eq("id", btn.dataset.closeEnq);
         if (updErr) { toast(updErr.message, "error"); return; }
+        renderEnquiriesView(ctx);
+        refreshCounts();
+      });
+    });
+
+    root.querySelectorAll("[data-del-enq]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!isOwner()) return;
+        const enq = enquiries.find((item) => item.id === btn.dataset.delEnq);
+        if (!enq) return;
+        const res = await confirmAction({
+          title: `Delete enquiry ${enq.enquiry_ref}?`,
+          message: "Permanently deletes this enquiry record. Only the shop owner can do this.",
+          confirmLabel: "Delete Enquiry",
+          danger: true
+        });
+        if (!res.confirmed) return;
+        const { error: dErr } = await client.from("enquiries").delete().eq("id", enq.id);
+        if (dErr) { toast(dErr.message, "error"); return; }
+        await logAudit("enquiry", enq.id, "delete_enquiry", { enquiry_ref: enq.enquiry_ref, customer_name: enq.customer_name });
+        toast("Enquiry deleted.", "success");
         renderEnquiriesView(ctx);
         refreshCounts();
       });
@@ -679,7 +702,25 @@ export async function renderSettingsView(ctx) {
           <div><button type="submit" class="btn btn-primary">Save Settings</button></div>
         </form>
       </section>
+
+      ${isOwner() ? `
+      <section class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">Testing Data Cleanup (Owner Only)</h3>
+          <span class="status-label danger">Destructive Action</span>
+        </div>
+        <p style="font-size:13px;margin:0 0 12px">
+          Clears all entered operational records (work entries, payments, expenses, customers, enquiries, materials, stock movements, purchases, suppliers, reminders, daily closings, and uploaded private shop files).
+          <strong>Preserved:</strong> admin/staff accounts, public website products, categories, gallery, settings, and audit log history.
+        </p>
+        <button type="button" class="btn btn-danger btn-sm" id="clear-test-data-btn">
+          <i data-lucide="trash-2"></i><span>Clear Entered Test Data</span>
+        </button>
+      </section>
+      ` : ""}
     `;
+
+    refreshIcons(root);
 
     root.querySelector("#settings-form").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -699,6 +740,30 @@ export async function renderSettingsView(ctx) {
       });
       if (upErr) { toast(upErr.message, "error"); return; }
       toast("Settings saved.", "success");
+    });
+
+    root.querySelector("#clear-test-data-btn")?.addEventListener("click", async () => {
+      if (!isOwner()) return;
+      const res = await confirmAction({
+        title: "Clear all entered test shop data?",
+        message: "This permanently deletes all work entries, payments, expenses, customers, enquiries, inventory, purchases, suppliers, reminders, daily closings, and private shop attachments. Website products, gallery, settings, accounts, and audit logs stay intact.",
+        confirmLabel: "Clear Test Data",
+        danger: true,
+        requireText: "DELETE",
+        requireTextLabel: "Type DELETE to confirm clearing all entered shop data"
+      });
+      if (!res.confirmed) return;
+      try {
+        const { data, error: clrErr } = await client.rpc("rpc_clear_test_shop_data", { p_confirm: "DELETE" });
+        if (clrErr) throw clrErr;
+        if (Array.isArray(data?.storage_paths) && data.storage_paths.length) {
+          await deleteShopFiles(data.storage_paths).catch(() => {});
+        }
+        toast("Entered test data cleared.", "success");
+        ctx.refreshCounts?.();
+      } catch (err) {
+        toast(err.message || "Could not clear test data.", "error");
+      }
     });
   } catch (err) {
     root.innerHTML = isSchemaMissingError(err) ? renderMigrationNotice() : `<p class="form-status error">${escapeHtml(err.message)}</p>`;
@@ -724,13 +789,13 @@ export async function renderStaffView(ctx) {
           <p class="page-subtitle">Owners have full Admin control (including delete, cancel &amp; reversals). Staff only add/edit walk-in work and record daily money flow.</p>
         </div>
         <div class="page-actions">
-          <a href="/staff.html" target="_blank" rel="noopener" class="btn btn-outline btn-sm"><i data-lucide="smartphone"></i><span>Open Staff Desk</span></a>
+          <a href="/staff" target="_blank" rel="noopener" class="btn btn-outline btn-sm"><i data-lucide="smartphone"></i><span>Open Staff Desk</span></a>
           ${canManage ? `<button type="button" class="btn btn-accent btn-sm" id="add-staff-btn"><i data-lucide="user-plus"></i><span>Add Staff UUID</span></button>` : ""}
         </div>
       </div>
 
       <div class="notice-bar">
-        <span>Signed in as <strong>${escapeHtml(me?.email || "")}</strong> (${escapeHtml(me?.role || "unknown")}). <strong>Staff rule:</strong> Staff cannot delete or cancel work, issue refunds, reverse entries, or change website/stock settings.</span>
+        <span>Signed in as <strong>${escapeHtml(me?.email || "")}</strong> (${escapeHtml(me?.role || "unknown")}). <strong>Strict separation:</strong> Staff are blocked from /admin and can only use /staff to add/edit walk-in work and record daily money flow.</span>
       </div>
 
       <div class="table-wrap">

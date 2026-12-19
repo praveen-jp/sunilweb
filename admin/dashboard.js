@@ -6,8 +6,9 @@ import {
   t,
   todayIST
 } from "./i18n.js";
-import { getSupabaseClient, isSchemaMissingError } from "./supabase.js";
+import { getSupabaseClient, isOwner, isSchemaMissingError } from "./supabase.js";
 import {
+  confirmAction,
   openModal,
   refreshIcons,
   renderEmptyState,
@@ -281,7 +282,7 @@ export async function renderRemindersView(ctx) {
                     <td><span class="status-label ${r.is_completed ? "success" : r.due_date < today ? "danger" : "warn"}">${r.is_completed ? "Completed" : r.due_date < today ? "Overdue" : "Pending"}</span></td>
                     <td class="actions">
                       <button type="button" class="btn btn-outline btn-sm" data-toggle-rem="${escapeHtml(r.id)}" data-done="${r.is_completed ? "1" : "0"}">${r.is_completed ? "Reopen" : "Mark Done"}</button>
-                      <button type="button" class="btn btn-ghost btn-sm text-danger" data-del-rem="${escapeHtml(r.id)}">Delete</button>
+                      ${isOwner() ? `<button type="button" class="btn btn-ghost btn-sm text-danger" data-del-rem="${escapeHtml(r.id)}">Delete</button>` : ""}
                     </td>
                   </tr>
                 `).join("")}
@@ -345,8 +346,17 @@ export async function renderRemindersView(ctx) {
     });
     root.querySelectorAll("[data-del-rem]").forEach((b) => {
       b.addEventListener("click", async () => {
+        if (!isOwner()) return;
+        const res = await confirmAction({
+          title: "Delete reminder?",
+          message: "Permanently deletes this custom shop reminder.",
+          confirmLabel: "Delete Reminder",
+          danger: true
+        });
+        if (!res.confirmed) return;
         const { error: delErr } = await client.from("reminders").delete().eq("id", b.dataset.delRem);
         if (delErr) { toast(delErr.message, "error"); return; }
+        toast("Reminder deleted.", "success");
         renderRemindersView(ctx);
         refreshCounts();
       });

@@ -58,7 +58,8 @@ export function confirmAction({
   confirmLabel = "Confirm",
   danger = false,
   requireReason = false,
-  reasonLabel = "Reason / Note"
+  reasonLabel = "Reason / Note",
+  requireText = ""
 }) {
   return new Promise((resolve) => {
     const backdrop = document.getElementById("confirm-backdrop");
@@ -72,9 +73,14 @@ export function confirmAction({
     msgEl.textContent = message;
     okBtn.textContent = confirmLabel;
     okBtn.className = `btn ${danger ? "btn-danger" : "btn-primary"}`;
-    extraEl.innerHTML = requireReason
-      ? `<div class="field"><label for="confirm-reason-input">${escapeHtml(reasonLabel)}</label><input id="confirm-reason-input" type="text" placeholder="Enter reason for audit record" required></div>`
-      : "";
+    const parts = [];
+    if (requireReason) {
+      parts.push(`<div class="field"><label for="confirm-reason-input">${escapeHtml(reasonLabel)}</label><input id="confirm-reason-input" type="text" placeholder="Enter reason for audit record" required></div>`);
+    }
+    if (requireText) {
+      parts.push(`<div class="field" style="margin-top:8px"><label for="confirm-text-input">Type <strong>${escapeHtml(requireText)}</strong> to confirm</label><input id="confirm-text-input" type="text" autocomplete="off" placeholder="${escapeHtml(requireText)}" required></div>`);
+    }
+    extraEl.innerHTML = parts.join("");
 
     backdrop.hidden = false;
 
@@ -87,23 +93,50 @@ export function confirmAction({
     };
 
     const onOk = () => {
+      let reason = "";
       if (requireReason) {
         const input = document.getElementById("confirm-reason-input");
-        const val = input?.value.trim() || "";
-        if (!val) {
+        reason = input?.value.trim() || "";
+        if (!reason) {
           input?.focus();
           return;
         }
-        cleanup({ confirmed: true, reason: val });
-      } else {
-        cleanup({ confirmed: true, reason: "" });
       }
+      if (requireText) {
+        const txtInput = document.getElementById("confirm-text-input");
+        if ((txtInput?.value.trim() || "") !== requireText) {
+          txtInput?.focus();
+          toast(`Type ${requireText} exactly to confirm.`, "error");
+          return;
+        }
+      }
+      cleanup({ confirmed: true, reason });
     };
 
     const onCancel = () => cleanup({ confirmed: false, reason: "" });
 
     okBtn.addEventListener("click", onOk);
     cancelBtn.addEventListener("click", onCancel);
+  });
+}
+
+export function initPasswordToggles(root = document) {
+  root.querySelectorAll("[data-toggle-password]").forEach((btn) => {
+    if (btn.dataset.pwBound === "1") return;
+    btn.dataset.pwBound = "1";
+    btn.addEventListener("click", () => {
+      const target = document.getElementById(btn.dataset.togglePassword);
+      if (!target) return;
+      const showing = target.type === "text";
+      target.type = showing ? "password" : "text";
+      btn.setAttribute("aria-pressed", String(!showing));
+      const label = showing ? "Show password" : "Hide password";
+      btn.setAttribute("aria-label", label);
+      btn.setAttribute("title", label);
+      btn.innerHTML = `<i data-lucide="${showing ? "eye" : "eye-off"}"></i>`;
+      refreshIcons(btn);
+      target.focus({ preventScroll: true });
+    });
   });
 }
 
@@ -116,6 +149,7 @@ export function initOverlayControls() {
   document.getElementById("drawer-backdrop")?.addEventListener("click", (e) => {
     if (e.target.id === "drawer-backdrop") closeDrawer();
   });
+  initPasswordToggles(document);
 }
 
 export function exportCsv(filename, headers, rows) {

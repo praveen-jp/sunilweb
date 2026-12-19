@@ -7,13 +7,16 @@ import {
 } from "./i18n.js";
 import { openExpenseModal } from "./finance.js";
 import {
+  deleteShopFiles,
   getShopFileSignedUrl,
   getSupabaseClient,
+  isOwner,
   isSchemaMissingError,
   logAudit,
   uploadShopFile
 } from "./supabase.js";
 import {
+  confirmAction,
   exportCsv,
   openExternalSafe,
   openModal,
@@ -255,6 +258,7 @@ export async function renderMaterialsView(ctx) {
                       <td class="actions">
                         <button type="button" class="btn btn-outline btn-sm" data-move-mat="${escapeHtml(m.id)}">Stock +/-</button>
                         <button type="button" class="btn btn-ghost btn-sm" data-edit-mat="${escapeHtml(m.id)}">Edit</button>
+                        ${isOwner() ? `<button type="button" class="btn btn-ghost btn-sm text-danger" data-del-mat="${escapeHtml(m.id)}">Delete</button>` : ""}
                       </td>
                     </tr>
                   `;
@@ -283,6 +287,34 @@ export async function renderMaterialsView(ctx) {
           btn.addEventListener("click", () => {
             const mat = materials.find((m) => m.id === btn.dataset.editMat);
             if (mat) openMaterialModal(mat, suppliers, () => { renderMaterialsView(ctx); refreshCounts(); });
+          });
+        });
+        host.querySelectorAll("[data-del-mat]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            if (!isOwner()) return;
+            const mat = materials.find((m) => m.id === btn.dataset.delMat);
+            if (!mat) return;
+            const res = await confirmAction({
+              title: `Delete material "${mat.name}"?`,
+              message: "Permanently deletes this material and its movement history (blocked if linked purchase records exist).",
+              confirmLabel: "Delete Material",
+              danger: true,
+              requireReason: true,
+              reasonLabel: "Reason for deletion"
+            });
+            if (!res.confirmed) return;
+            try {
+              const { error } = await client.rpc("rpc_delete_material", {
+                p_material_id: mat.id,
+                p_reason: res.reason
+              });
+              if (error) throw error;
+              toast("Material deleted.", "success");
+              renderMaterialsView(ctx);
+              refreshCounts();
+            } catch (err) {
+              toast(err.message, "error");
+            }
           });
         });
       } else {
@@ -620,6 +652,7 @@ export async function renderSuppliersView(ctx) {
                         ${p.attachment_path ? `<button type="button" class="btn btn-ghost btn-sm" data-open-pur-file="${escapeHtml(p.attachment_path)}">Bill</button>` : ""}
                         ${p.status === "ordered" ? `<button type="button" class="btn btn-teal btn-sm" data-rec-pur="${escapeHtml(p.id)}">Receive Stock</button>` : ""}
                         ${due > 0 ? `<button type="button" class="btn btn-outline btn-sm" data-pay-pur="${escapeHtml(p.id)}">Pay</button>` : ""}
+                        ${isOwner() ? `<button type="button" class="btn btn-ghost btn-sm text-danger" data-del-pur="${escapeHtml(p.id)}">Delete</button>` : ""}
                       </td>
                     </tr>
                   `;
@@ -664,6 +697,37 @@ export async function renderSuppliersView(ctx) {
             if (p) openExpenseModal({ purchase: p, onSaved: () => { renderSuppliersView(ctx); refreshCounts(); } });
           });
         });
+        host.querySelectorAll("[data-del-pur]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            if (!isOwner()) return;
+            const p = purchases.find((item) => item.id === btn.dataset.delPur);
+            if (!p) return;
+            const res = await confirmAction({
+              title: `Delete purchase ${p.purchase_ref}?`,
+              message: "Permanently deletes this purchase invoice and rolls back received inventory quantities.",
+              confirmLabel: "Delete Purchase",
+              danger: true,
+              requireReason: true,
+              reasonLabel: "Reason for deletion"
+            });
+            if (!res.confirmed) return;
+            try {
+              const { data, error } = await client.rpc("rpc_delete_purchase", {
+                p_purchase_id: p.id,
+                p_reason: res.reason
+              });
+              if (error) throw error;
+              if (data?.attachment_path) {
+                await deleteShopFiles([data.attachment_path]).catch(() => {});
+              }
+              toast("Purchase deleted.", "success");
+              renderSuppliersView(ctx);
+              refreshCounts();
+            } catch (err) {
+              toast(err.message, "error");
+            }
+          });
+        });
       } else {
         host.innerHTML = suppliers.length ? `
           <div class="table-wrap">
@@ -681,7 +745,10 @@ export async function renderSuppliersView(ctx) {
                       <td>${escapeHtml(s.gstin || "—")}${s.address ? `<div class="muted" style="font-size:11px">${escapeHtml(s.address)}</div>` : ""}</td>
                       <td class="num">${formatINR(tot)}</td>
                       <td class="num ${due > 0 ? "text-danger" : ""}">${formatINR(due)}</td>
-                      <td class="actions"><button type="button" class="btn btn-ghost btn-sm" data-edit-supp="${escapeHtml(s.id)}">Edit</button></td>
+                      <td class="actions">
+                        <button type="button" class="btn btn-ghost btn-sm" data-edit-supp="${escapeHtml(s.id)}">Edit</button>
+                        ${isOwner() ? `<button type="button" class="btn btn-ghost btn-sm text-danger" data-del-supp="${escapeHtml(s.id)}">Delete</button>` : ""}
+                      </td>
                     </tr>
                   `;
                 }).join("")}
@@ -694,6 +761,34 @@ export async function renderSuppliersView(ctx) {
           btn.addEventListener("click", () => {
             const s = suppliers.find((item) => item.id === btn.dataset.editSupp);
             if (s) openSupplierModal(s, () => renderSuppliersView(ctx));
+          });
+        });
+        host.querySelectorAll("[data-del-supp]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            if (!isOwner()) return;
+            const s = suppliers.find((item) => item.id === btn.dataset.delSupp);
+            if (!s) return;
+            const res = await confirmAction({
+              title: `Delete supplier "${s.name}"?`,
+              message: "Permanently deletes this supplier (blocked if linked purchases or expenses exist).",
+              confirmLabel: "Delete Supplier",
+              danger: true,
+              requireReason: true,
+              reasonLabel: "Reason for deletion"
+            });
+            if (!res.confirmed) return;
+            try {
+              const { error } = await client.rpc("rpc_delete_supplier", {
+                p_supplier_id: s.id,
+                p_reason: res.reason
+              });
+              if (error) throw error;
+              toast("Supplier deleted.", "success");
+              renderSuppliersView(ctx);
+              refreshCounts();
+            } catch (err) {
+              toast(err.message, "error");
+            }
           });
         });
       }

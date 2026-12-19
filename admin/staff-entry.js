@@ -1,4 +1,4 @@
-import { getSupabaseClient, isOwner, verifyAdminAccess } from "./supabase.js";
+import { getSupabaseClient, isOwner, signOutAdmin, verifyAdminAccess } from "./supabase.js";
 import { renderStaffDesk } from "./staff.js";
 import { initOverlayControls, refreshIcons, toast } from "./ui.js";
 
@@ -28,10 +28,10 @@ function showStaffAuth(access) {
     root: staffRoot,
     showBackToAdmin: isOwner(),
     onBackToAdmin: () => {
-      window.location.href = "/admin.html";
+      window.location.href = "/admin";
     },
     onSignOut: async () => {
-      await getSupabaseClient().auth.signOut();
+      await signOutAdmin();
       showStaffAuth({ ok: false, reason: "no_session" });
     },
     userLabel: access.admin.display_name || "Staff"
@@ -69,7 +69,7 @@ async function init() {
     }
     const access = await verifyAdminAccess();
     if (!access.ok) {
-      await client.auth.signOut();
+      await signOutAdmin();
     }
     btn.disabled = false;
     showStaffAuth(access);

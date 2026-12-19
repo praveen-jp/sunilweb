@@ -23,7 +23,7 @@ Do this when you are ready to activate the catalogue. The website can still be p
    values ('PASTE-AUTH-USER-UUID-HERE');
    ```
 
-10. Deploy the branch preview and visit `/admin.html`. Sign in with the user you just created. Test adding a draft product, uploading a small image, editing it, hiding it, publishing it and deleting a test record. Confirm the public catalogue only shows published products. Do not add real catalogue entries until the workflow is tested.
+10. Deploy the branch preview and visit `/admin`. Sign in with the user you just created. Test adding a draft product, uploading a small image, editing it, hiding it, publishing it and deleting a test record. Confirm the public catalogue only shows published products. Do not add real catalogue entries until the workflow is tested.
 
 If the insert reports a duplicate key, that UUID is already allow-listed. To remove an admin later, delete only that user's row from `public.admin_users`; do not delete unrelated Auth users.
 
@@ -37,7 +37,7 @@ After the preview works, configure the same values for the production deployment
 
 After deployment, open:
 
-`https://YOUR-WEBSITE/admin.html`
+`https://YOUR-WEBSITE/admin`
 
 Sign in with the approved Supabase Auth email and password. The admin can:
 
@@ -104,7 +104,7 @@ A sitemap and good technical SEO make crawling easier; they do not guarantee ind
 
 ## 7. Business Management System Upgrade (Admin Panel)
 
-The admin panel (`/admin.html`) has been upgraded into a unified **Shop Management** and **Web Management** workspace while keeping the public customer website unchanged.
+The admin panel (`/admin`) has been upgraded into a unified **Shop Management** and **Web Management** workspace while keeping the public customer website unchanged. Clean URLs are enabled for `/`, `/admin`, `/staff`, `/privacy`, and `/terms` (legacy `.html` paths redirect permanently, while the Google verification file remains untouched).
 
 1. Open **Supabase → SQL Editor → New query**.
 2. Copy the entire contents of `supabase/migrations/002_business_management_system.sql`, paste into the SQL Editor and click **Run**.
@@ -115,6 +115,7 @@ The admin panel (`/admin.html`) has been upgraded into a unified **Shop Manageme
 4. Also run `supabase/migrations/003_work_deletion_and_staff_role.sql` in the SQL Editor.
    - Adds owner-only **Cancel Work** (`rpc_cancel_work_entry`) and **Delete Work Permanently** (`rpc_delete_work_entry`, blocked if active non-reversed payments exist).
    - Restricts refunds, payment/expense reversals, inventory/purchase changes, website CMS changes, and silent deletion strictly to `owner` accounts.
-5. **Staff Desk (`/staff.html`)**: Staff accounts signing into either `/admin.html` or `/staff.html` are automatically routed to the simple mobile-friendly Staff Desk to add/edit walk-in work, update job status, collect Cash/UPI/Bank payments, record shop expenses, and follow up on pending dues. Owners can switch between Full Admin and Staff View anytime.
-
-
+5. Also run `supabase/migrations/004_owner_delete_controls_and_privacy.sql` in the SQL Editor.
+   - Tightens `admin_users` privacy so staff can only read their own allow-list row.
+   - Removes direct table DELETE policies on financial/stock ledgers and adds audited owner-only delete RPCs (`rpc_delete_payment`, `rpc_delete_expense`, `rpc_delete_customer`, `rpc_delete_purchase`, `rpc_delete_material`, `rpc_delete_supplier`) plus `rpc_clear_test_shop_data` (requires typing `DELETE` and preserves accounts, website catalogue, gallery, settings, and audit logs).
+6. **Staff Desk (`/staff`)**: Staff accounts are strictly blocked from `/admin` and redirected to the mobile-friendly Staff Desk to add/edit walk-in work, update job status, collect Cash/UPI/Bank payments, record shop expenses, and follow up on pending dues. Owners can open `/admin` or switch to `/staff` anytime.

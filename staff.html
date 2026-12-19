@@ -15,13 +15,13 @@
 <body class="admin-body" data-force-staff="true">
   <div id="login-screen" class="login-screen">
     <header class="login-topbar">
-      <a class="brand-lockup" href="/index.html">
+      <a class="brand-lockup" href="/">
         <span class="brand-mark"><img src="/sunil-s-header.svg" alt=""></span>
         <span><strong>SUNIL</strong><small>STAFF DESK</small></span>
       </a>
-      <a href="/admin.html" class="btn btn-ghost btn-sm">
+      <a href="/admin" class="btn btn-ghost btn-sm">
         <i data-lucide="shield"></i>
-        <span>Full Admin</span>
+        <span>Admin Login</span>
       </a>
     </header>
 
@@ -34,11 +34,16 @@
         <form id="login-form" class="stack-form">
           <div class="field">
             <label for="login-email">Email address</label>
-            <input id="login-email" type="email" name="email" autocomplete="username" required placeholder="staff@example.com">
+            <input id="login-email" type="email" name="email" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="staff@example.com">
           </div>
           <div class="field">
             <label for="login-password">Password</label>
-            <input id="login-password" type="password" name="password" autocomplete="current-password" required placeholder="Enter password">
+            <div class="password-field">
+              <input id="login-password" type="password" name="password" autocomplete="current-password" required placeholder="Enter password">
+              <button type="button" class="password-toggle" data-toggle-password="login-password" aria-label="Show password" aria-pressed="false" title="Show password">
+                <i data-lucide="eye"></i>
+              </button>
+            </div>
           </div>
           <button class="btn btn-accent btn-block" id="login-submit" type="submit">
             <i data-lucide="log-in"></i>

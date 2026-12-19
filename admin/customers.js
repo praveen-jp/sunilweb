@@ -5,8 +5,10 @@ import {
   statusTone,
   t
 } from "./i18n.js";
-import { getSupabaseClient, isSchemaMissingError, logAudit } from "./supabase.js";
+import { getSupabaseClient, isOwner, isSchemaMissingError, logAudit } from "./supabase.js";
 import {
+  closeDrawer,
+  confirmAction,
   openDrawer,
   openModal,
   refreshIcons,
@@ -164,9 +166,12 @@ export async function openCustomerDrawer(customerId, onNavigateWork = null) {
             <strong>${escapeHtml(customer.name)}</strong>
             ${customer.business_name ? `<div class="muted">${escapeHtml(customer.business_name)}</div>` : ""}
           </div>
-          <button type="button" class="btn btn-outline btn-sm" id="drawer-edit-cust">
-            <i data-lucide="pencil"></i><span>Edit</span>
-          </button>
+          <div style="display:flex;gap:8px">
+            <button type="button" class="btn btn-outline btn-sm" id="drawer-edit-cust">
+              <i data-lucide="pencil"></i><span>Edit</span>
+            </button>
+            ${isOwner() ? `<button type="button" class="btn btn-ghost btn-sm text-danger" id="drawer-del-cust">Delete</button>` : ""}
+          </div>
         </div>
         <div class="meta-inline">
           <span>Phone: ${escapeHtml(customer.phone || "—")}</span>
@@ -230,6 +235,29 @@ export async function openCustomerDrawer(customerId, onNavigateWork = null) {
 
     body.querySelector("#drawer-edit-cust")?.addEventListener("click", () => {
       openCustomerModal(customer, () => openCustomerDrawer(customerId, onNavigateWork));
+    });
+    body.querySelector("#drawer-del-cust")?.addEventListener("click", async () => {
+      if (!isOwner()) return;
+      const res = await confirmAction({
+        title: `Delete customer "${customer.name}"?`,
+        message: "Permanently deletes this customer (blocked if linked work or payment records exist).",
+        confirmLabel: "Delete Customer",
+        danger: true,
+        requireReason: true,
+        reasonLabel: "Reason for deletion"
+      });
+      if (!res.confirmed) return;
+      try {
+        const { error } = await client.rpc("rpc_delete_customer", {
+          p_customer_id: customer.id,
+          p_reason: res.reason
+        });
+        if (error) throw error;
+        toast("Customer deleted.", "success");
+        closeDrawer();
+      } catch (err) {
+        toast(err.message, "error");
+      }
     });
     body.querySelectorAll("[data-open-work]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -328,6 +356,7 @@ export async function renderCustomersView(ctx) {
                     <td class="num ${st.due > 0 ? "text-danger" : ""}">${formatINR(st.due)}</td>
                     <td class="actions">
                       <button type="button" class="btn btn-ghost btn-sm" data-edit-cust="${escapeHtml(c.id)}">Edit</button>
+                      ${isOwner() ? `<button type="button" class="btn btn-ghost btn-sm text-danger" data-del-cust="${escapeHtml(c.id)}">Delete</button>` : ""}
                     </td>
                   </tr>
                 `;
@@ -344,6 +373,33 @@ export async function renderCustomersView(ctx) {
         btn.addEventListener("click", () => {
           const item = customers.find((c) => c.id === btn.dataset.editCust);
           if (item) openCustomerModal(item, () => renderCustomersView(ctx));
+        });
+      });
+      tableHost.querySelectorAll("[data-del-cust]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          if (!isOwner()) return;
+          const item = customers.find((c) => c.id === btn.dataset.delCust);
+          if (!item) return;
+          const res = await confirmAction({
+            title: `Delete customer "${item.name}"?`,
+            message: "Permanently deletes this customer (blocked if linked work or payment records exist).",
+            confirmLabel: "Delete Customer",
+            danger: true,
+            requireReason: true,
+            reasonLabel: "Reason for deletion"
+          });
+          if (!res.confirmed) return;
+          try {
+            const { error } = await client.rpc("rpc_delete_customer", {
+              p_customer_id: item.id,
+              p_reason: res.reason
+            });
+            if (error) throw error;
+            toast("Customer deleted.", "success");
+            renderCustomersView(ctx);
+          } catch (err) {
+            toast(err.message, "error");
+          }
         });
       });
     };
