@@ -25,6 +25,7 @@ import {
   refreshIcons,
   renderEmptyState,
   renderMigrationNotice,
+  resetPasswordFields,
   toast
 } from "./ui.js";
 import { openWorkDrawer } from "./work.js";
@@ -1016,6 +1017,8 @@ export async function renderSettingsView(ctx) {
             } catch (err) {
               showErr(err.message || "Cleanup failed. Nothing was deleted.");
               syncSubmitState();
+            } finally {
+              resetPasswordFields(body);
             }
           });
         }

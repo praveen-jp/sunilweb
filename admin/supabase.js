@@ -1,10 +1,49 @@
 // Supabase client initialization, admin allow-list verification, and safe storage helpers
 
+const AUTH_STORAGE_KEY = "ssd-portal-session";
+
 let cachedClient = null;
 let currentAdminProfile = null;
 
+function isSupabaseAuthKey(key) {
+  const k = String(key || "");
+  return (
+    k === AUTH_STORAGE_KEY ||
+    k === "ssd-last-activity" ||
+    k === "ssd-login-at" ||
+    k.startsWith("sb-") ||
+    k.startsWith("supabase.auth.")
+  );
+}
+
+function purgeStorage(storage, matchFn = isSupabaseAuthKey) {
+  if (!storage) return;
+  try {
+    const keys = [];
+    for (let i = 0; i < storage.length; i += 1) {
+      const k = storage.key(i);
+      if (k && matchFn(k)) keys.push(k);
+    }
+    keys.forEach((k) => storage.removeItem(k));
+  } catch {
+    // Ignore storage access errors in restricted browsing modes
+  }
+}
+
+export function purgeLegacyLocalAuthStorage() {
+  purgeStorage(window.localStorage, isSupabaseAuthKey);
+}
+
+export function clearAllAuthStorage() {
+  purgeStorage(window.localStorage, isSupabaseAuthKey);
+  purgeStorage(window.sessionStorage, isSupabaseAuthKey);
+}
+
 export function getSupabaseClient() {
   if (cachedClient) return cachedClient;
+  // Always remove any previously persisted localStorage auth tokens so browser close logs out
+  purgeLegacyLocalAuthStorage();
+
   const config = window.SUNIL_SUPABASE_CONFIG;
   if (
     !config ||
@@ -16,7 +55,15 @@ export function getSupabaseClient() {
     return null;
   }
   if (!window.supabase?.createClient) return null;
-  cachedClient = window.supabase.createClient(config.url, config.anonKey);
+  cachedClient = window.supabase.createClient(config.url, config.anonKey, {
+    auth: {
+      storage: window.sessionStorage,
+      storageKey: AUTH_STORAGE_KEY,
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: false
+    }
+  });
   return cachedClient;
 }
 
@@ -31,8 +78,14 @@ export function clearAdminSession() {
 export async function signOutAdmin() {
   clearAdminSession();
   const client = getSupabaseClient();
-  if (client) {
-    await client.auth.signOut();
+  try {
+    if (client) {
+      await client.auth.signOut();
+    }
+  } catch {
+    // Continue purging local session storage even if network sign-out fails
+  } finally {
+    clearAllAuthStorage();
   }
 }
 
@@ -82,7 +135,7 @@ export async function verifyOwnerAccess() {
 
   if (adminErr) {
     clearAdminSession();
-    return { ok: false, reason: "auth_error", message: adminErr.message };
+    return { ok: false, reason: "auth_error" };
   }
 
   if (!adminRow || adminRow.is_active !== true || adminRow.role !== "owner") {

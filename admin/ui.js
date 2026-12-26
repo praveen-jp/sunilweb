@@ -152,6 +152,67 @@ export function initOverlayControls() {
   initPasswordToggles(document);
 }
 
+export function resetPasswordFields(root = document) {
+  root.querySelectorAll('input[type="password"], [data-toggle-password]').forEach((el) => {
+    if (el.tagName === "INPUT") {
+      el.value = "";
+      el.type = "password";
+    } else if (el.dataset.togglePassword) {
+      const target = document.getElementById(el.dataset.togglePassword);
+      if (target) {
+        target.value = "";
+        target.type = "password";
+      }
+      el.setAttribute("aria-pressed", "false");
+      el.setAttribute("aria-label", "Show password");
+      el.setAttribute("title", "Show password");
+      el.innerHTML = `<i data-lucide="eye"></i>`;
+      refreshIcons(el);
+    }
+  });
+}
+
+export function clearSensitiveDom() {
+  try {
+    closeModal();
+  } catch {
+    // Modal may not exist on all entry pages
+  }
+  try {
+    closeDrawer();
+  } catch {
+    // Drawer may not exist on staff entry page
+  }
+  const confirmBackdrop = document.getElementById("confirm-backdrop");
+  if (confirmBackdrop) confirmBackdrop.hidden = true;
+  const confirmExtra = document.getElementById("confirm-extra");
+  if (confirmExtra) confirmExtra.innerHTML = "";
+
+  [
+    "view-root",
+    "staff-root",
+    "toast-root"
+  ].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = "";
+  });
+
+  ["nav-count-work", "nav-count-lowstock", "nav-count-enquiries", "nav-count-reminders"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.textContent = "";
+      el.hidden = true;
+    }
+  });
+
+  const nameEl = document.getElementById("admin-user-name");
+  if (nameEl) nameEl.textContent = "";
+  const roleEl = document.getElementById("admin-user-role");
+  if (roleEl) roleEl.textContent = "";
+
+  resetPasswordFields(document);
+}
+
 export function exportCsv(filename, headers, rows) {
   const escapeCell = (val) => {
     const str = String(val ?? "");

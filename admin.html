@@ -30,17 +30,17 @@
       <section class="login-card" aria-labelledby="login-title">
         <p class="eyebrow">OWNER / ADMIN PORTAL · NARASARAOPET</p>
         <h1 id="login-title">Admin Sign In</h1>
-        <p class="muted">Restricted to active Owner / Admin accounts only. Staff accounts cannot sign in here—please use the Staff Desk at <strong>/staff</strong>.</p>
+        <p class="muted">Authorised administrator sign-in for shop operations and website management.</p>
 
-        <form id="login-form" class="stack-form">
+        <form id="login-form" class="stack-form" autocomplete="off">
           <div class="field">
             <label for="login-email">Email address</label>
-            <input id="login-email" type="email" name="email" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="admin@example.com">
+            <input id="login-email" type="email" name="email" autocomplete="off" autocapitalize="none" spellcheck="false" required placeholder="Enter email address">
           </div>
           <div class="field">
             <label for="login-password">Password</label>
             <div class="password-field">
-              <input id="login-password" type="password" name="password" autocomplete="current-password" required placeholder="Enter password">
+              <input id="login-password" type="password" name="password" autocomplete="off" required placeholder="Enter password">
               <button type="button" class="password-toggle" data-toggle-password="login-password" aria-label="Show password" aria-pressed="false" title="Show password">
                 <i data-lucide="eye"></i>
               </button>

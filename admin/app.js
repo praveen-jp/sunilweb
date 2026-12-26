@@ -1,6 +1,11 @@
 import { escapeHtml, t, todayIST } from "./i18n.js";
-import { getSupabaseClient, isOwner, signOutAdmin, verifyOwnerAccess } from "./supabase.js";
-import { initOverlayControls, refreshIcons, toast } from "./ui.js";
+import {
+  getSupabaseClient,
+  isOwner,
+  signOutAdmin,
+  verifyOwnerAccess
+} from "./supabase.js";
+import { clearSensitiveDom, initOverlayControls, refreshIcons, resetPasswordFields, toast } from "./ui.js";
 import { renderDashboardView, renderRemindersView } from "./dashboard.js";
 import { openWorkDrawer, openWorkModal, openPaymentModal, renderDailyWorkflowView, renderWorkRegisterView } from "./work.js";
 import { renderCustomersView } from "./customers.js";
@@ -151,26 +156,28 @@ function showWorkspace(accessResult) {
   const statusEl = document.getElementById("login-status");
 
   if (!accessResult.ok) {
+    clearSensitiveDom();
+    if (window.location.hash) {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
     loginScreen.hidden = false;
     appShell.hidden = true;
     staffRoot.hidden = true;
-    staffRoot.innerHTML = "";
     statusEl.classList.remove("error");
     if (accessResult.reason === "missing_config") {
-      statusEl.textContent = "Add your Supabase Project URL and anon key in supabase-config.js first.";
+      statusEl.textContent = "Sign-in is currently unavailable. Please contact the shop owner.";
       statusEl.classList.add("error");
       document.getElementById("login-submit").disabled = true;
-    } else if (accessResult.reason === "staff_blocked") {
-      statusEl.textContent = "Access denied. Staff accounts cannot sign in to the Admin portal. Use the Staff Desk at /staff.";
-      statusEl.classList.add("error");
-    } else if (accessResult.reason === "role_conflict") {
-      statusEl.textContent = "Access blocked due to a conflicting account setup (UUID exists in both Owner and Staff tables).";
-      statusEl.classList.add("error");
-    } else if (accessResult.reason === "not_owner" || accessResult.reason === "not_allowlisted") {
-      statusEl.textContent = "Access denied. Only active Owner/Admin accounts can sign in here.";
+    } else if (
+      accessResult.reason === "staff_blocked" ||
+      accessResult.reason === "role_conflict" ||
+      accessResult.reason === "not_owner" ||
+      accessResult.reason === "not_allowlisted"
+    ) {
+      statusEl.textContent = "Access denied. Check your credentials or confirm this account has Admin access.";
       statusEl.classList.add("error");
     } else if (accessResult.reason === "auth_error") {
-      statusEl.textContent = accessResult.message || "Could not verify admin access.";
+      statusEl.textContent = "Unable to verify access right now. Please try again.";
       statusEl.classList.add("error");
     } else {
       statusEl.textContent = "";
@@ -180,12 +187,12 @@ function showWorkspace(accessResult) {
 
   // Defense-in-depth: never render Admin UI if role is anything other than active owner
   if (!isOwner()) {
+    clearSensitiveDom();
     loginScreen.hidden = false;
     appShell.hidden = true;
     staffRoot.hidden = true;
-    staffRoot.innerHTML = "";
     signOutAdmin().catch(() => {});
-    statusEl.textContent = "Access denied. Only active Owner/Admin accounts can access /admin.";
+    statusEl.textContent = "Access denied. Check your credentials or confirm this account has Admin access.";
     statusEl.classList.add("error");
     return;
   }
@@ -224,12 +231,16 @@ async function init() {
     statusEl.textContent = "Signing in…";
     statusEl.classList.remove("error");
 
+    const emailVal = String(fd.get("email") || "").trim();
+    const passVal = String(fd.get("password") || "");
+    resetPasswordFields(e.currentTarget);
+
     const { error } = await client.auth.signInWithPassword({
-      email: String(fd.get("email") || "").trim(),
-      password: String(fd.get("password") || "")
+      email: emailVal,
+      password: passVal
     });
     if (error) {
-      statusEl.textContent = error.message;
+      statusEl.textContent = "Unable to sign in. Check your email and password.";
       statusEl.classList.add("error");
       btn.disabled = false;
       return;
@@ -297,6 +308,29 @@ async function init() {
     const route = window.location.hash.replace(/^#/, "");
     if (route && ROUTE_META[route] && route !== activeRoute) {
       navigate(route);
+    }
+  });
+
+  window.addEventListener("pageshow", async (ev) => {
+    if (ev.persisted) {
+      clearSensitiveDom();
+      const refreshed = await verifyOwnerAccess();
+      if (!refreshed.ok && refreshed.session) {
+        await signOutAdmin();
+      }
+      showWorkspace(refreshed);
+    }
+  });
+
+  client.auth.onAuthStateChange((event) => {
+    if (event === "SIGNED_OUT") {
+      clearSensitiveDom();
+      const appShell = document.getElementById("app-shell");
+      const staffRoot = document.getElementById("staff-root");
+      const loginScreen = document.getElementById("login-screen");
+      if (appShell) appShell.hidden = true;
+      if (staffRoot) staffRoot.hidden = true;
+      if (loginScreen) loginScreen.hidden = false;
     }
   });
 

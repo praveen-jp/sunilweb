@@ -31,15 +31,15 @@
         <h1 id="login-title">Staff Sign In</h1>
         <p class="muted">Sign in with your approved staff account to add walk-in work, update job status, and record daily Cash / UPI collections and expenses.</p>
 
-        <form id="login-form" class="stack-form">
+        <form id="login-form" class="stack-form" autocomplete="off">
           <div class="field">
             <label for="login-email">Email address</label>
-            <input id="login-email" type="email" name="email" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="staff@example.com">
+            <input id="login-email" type="email" name="email" autocomplete="off" autocapitalize="none" spellcheck="false" required placeholder="Enter email address">
           </div>
           <div class="field">
             <label for="login-password">Password</label>
             <div class="password-field">
-              <input id="login-password" type="password" name="password" autocomplete="current-password" required placeholder="Enter password">
+              <input id="login-password" type="password" name="password" autocomplete="off" required placeholder="Enter password">
               <button type="button" class="password-toggle" data-toggle-password="login-password" aria-label="Show password" aria-pressed="false" title="Show password">
                 <i data-lucide="eye"></i>
               </button>

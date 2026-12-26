@@ -1,6 +1,11 @@
-import { getSupabaseClient, isOwner, signOutAdmin, verifyStaffAccess } from "./supabase.js";
+import {
+  getSupabaseClient,
+  isOwner,
+  signOutAdmin,
+  verifyStaffAccess
+} from "./supabase.js";
 import { renderStaffDesk } from "./staff.js";
-import { initOverlayControls, refreshIcons, toast } from "./ui.js";
+import { clearSensitiveDom, initOverlayControls, refreshIcons, resetPasswordFields, toast } from "./ui.js";
 
 function showStaffAuth(access) {
   const loginScreen = document.getElementById("login-screen");
@@ -8,22 +13,23 @@ function showStaffAuth(access) {
   const statusEl = document.getElementById("login-status");
 
   if (!access.ok) {
+    clearSensitiveDom();
     loginScreen.hidden = false;
     staffRoot.hidden = true;
-    staffRoot.innerHTML = "";
     statusEl.classList.remove("error");
     if (access.reason === "missing_config") {
-      statusEl.textContent = "Add your Supabase Project URL and anon key in supabase-config.js first.";
+      statusEl.textContent = "Sign-in is currently unavailable. Please contact the shop owner.";
       statusEl.classList.add("error");
       document.getElementById("login-submit").disabled = true;
-    } else if (access.reason === "disabled") {
-      statusEl.textContent = "This staff account is currently disabled. Contact the shop owner.";
-      statusEl.classList.add("error");
-    } else if (access.reason === "not_staff_allowlisted" || access.reason === "not_allowlisted") {
-      statusEl.textContent = "This account is not yet activated in the Staff list. Ask the shop owner to add it.";
+    } else if (
+      access.reason === "disabled" ||
+      access.reason === "not_staff_allowlisted" ||
+      access.reason === "not_allowlisted"
+    ) {
+      statusEl.textContent = "Unable to sign in. Check your credentials or contact the shop owner.";
       statusEl.classList.add("error");
     } else if (access.reason === "auth_error") {
-      statusEl.textContent = access.message || "Could not verify staff access.";
+      statusEl.textContent = "Unable to verify access right now. Please try again.";
       statusEl.classList.add("error");
     } else {
       statusEl.textContent = "";
@@ -66,12 +72,16 @@ async function init() {
     statusEl.textContent = "Signing in…";
     statusEl.classList.remove("error");
 
+    const emailVal = String(fd.get("email") || "").trim();
+    const passVal = String(fd.get("password") || "");
+    resetPasswordFields(e.currentTarget);
+
     const { error } = await client.auth.signInWithPassword({
-      email: String(fd.get("email") || "").trim(),
-      password: String(fd.get("password") || "")
+      email: emailVal,
+      password: passVal
     });
     if (error) {
-      statusEl.textContent = error.message;
+      statusEl.textContent = "Unable to sign in. Check your email and password.";
       statusEl.classList.add("error");
       btn.disabled = false;
       return;
@@ -79,9 +89,33 @@ async function init() {
     const access = await verifyStaffAccess();
     if (!access.ok) {
       await signOutAdmin();
+      btn.disabled = false;
+      showStaffAuth(access);
+      return;
     }
     btn.disabled = false;
     showStaffAuth(access);
+  });
+
+  window.addEventListener("pageshow", async (ev) => {
+    if (ev.persisted) {
+      clearSensitiveDom();
+      const refreshed = await verifyStaffAccess();
+      if (!refreshed.ok && refreshed.session) {
+        await signOutAdmin();
+      }
+      showStaffAuth(refreshed);
+    }
+  });
+
+  client.auth.onAuthStateChange((event) => {
+    if (event === "SIGNED_OUT") {
+      clearSensitiveDom();
+      const staffRoot = document.getElementById("staff-root");
+      const loginScreen = document.getElementById("login-screen");
+      if (staffRoot) staffRoot.hidden = true;
+      if (loginScreen) loginScreen.hidden = false;
+    }
   });
 
   const access = await verifyStaffAccess();
